@@ -125,8 +125,8 @@ object TileCatalog {
         TileSpec(106, "extra_dim", "Extra Dim", "Secure Settings (ADB)", "Toggles Android Extra Dim ultra-low night brightness filter directly.", "WriteSecure", "ExtraDimTileService", R.drawable.ic_qs_extra_dim, false),
         TileSpec(107, "night_light", "Night Light", "Secure Settings (ADB)", "Toggles system Night Light warm amber display filter in 1 tap.", "WriteSecure", "NightLightTileService", R.drawable.ic_qs_night_light, false),
         TileSpec(108, "color_inversion", "Invert Colors", "Secure Settings (ADB)", "Toggles system-wide display color inversion for high-contrast reading.", "WriteSecure", "ColorInversionTileService", R.drawable.ic_qs_color_inversion, false),
-        TileSpec(109, "refresh_rate", "Refresh Rate", "Secure Settings (ADB)", "Cycles peak/min display refresh rate between Auto, 60Hz, and 120Hz.", "WriteSecure", "RefreshRateTileService", R.drawable.ic_qs_refresh_rate, false),
-        TileSpec(110, "show_touches", "Show Touches", "Secure Settings (ADB)", "Toggles developer visual touch indicator dot for screen recordings.", "WriteSecure", "ShowTouchesTileService", R.drawable.ic_qs_show_touches, false),
+        TileSpec(109, "adaptive_battery", "Adaptive Battery", "Secure Settings (ADB)", "Toggles Android Adaptive Battery throttling directly via Settings.Global.", "WriteSecure", "AdaptiveBatteryTileService", R.drawable.ic_qs_adaptive_battery, false),
+        TileSpec(110, "app_freezer", "App Freezer", "Secure Settings (ADB)", "Disables or restores cached background app freezer via Settings.Global.", "WriteSecure", "AppFreezerTileService", R.drawable.ic_qs_app_freezer, false),
         TileSpec(111, "stay_awake_charge", "Awake on Charge", "Secure Settings (ADB)", "Keeps screen awake automatically while charging via AC, USB, or Wireless.", "WriteSecure", "StayAwakeChargeTileService", R.drawable.ic_qs_stay_awake_charge, false),
         TileSpec(112, "lockscreen_privacy", "Hide Lock Notifs", "Secure Settings (ADB)", "Hides or reveals sensitive notification content on the lock screen.", "WriteSecure", "LockscreenPrivacyTileService", R.drawable.ic_qs_lockscreen_privacy, false),
         TileSpec(113, "battery_saver_adb", "Battery Saver", "Secure Settings (ADB)", "Toggles system Battery Saver mode directly with zero confirmation popup.", "WriteSecure", "BatterySaverAdbTileService", R.drawable.ic_qs_battery_saver_adb, false),
@@ -135,7 +135,7 @@ object TileCatalog {
         TileSpec(116, "headsup_notifs", "Heads-Up Alerts", "Secure Settings (ADB)", "Disables or restores floating heads-up notification banners for focus.", "WriteSecure", "HeadsupNotifsTileService", R.drawable.ic_qs_headsup_notifs, false),
         TileSpec(117, "high_contrast_text", "High Contrast", "Secure Settings (ADB)", "Toggles crisp high-contrast system text outline for outdoor legibility.", "WriteSecure", "HighContrastTextTileService", R.drawable.ic_qs_high_contrast_text, false),
         TileSpec(118, "power_btn_lock", "Power Instant Lock", "Secure Settings (ADB)", "Toggles whether pressing the Power key locks the device immediately.", "WriteSecure", "PowerBtnLockTileService", R.drawable.ic_qs_power_btn_lock, false),
-        TileSpec(119, "pointer_location", "Touch Overlay", "Secure Settings (ADB)", "Toggles developer touch coordinates and swipe path HUD.", "WriteSecure", "PointerLocationTileService", R.drawable.ic_qs_pointer_location, false),
+        TileSpec(119, "location_toggle", "GPS Location", "Secure Settings (ADB)", "Toggles system Location / GPS directly via Settings.Secure.", "WriteSecure", "LocationToggleTileService", R.drawable.ic_qs_location_toggle, false),
         TileSpec(120, "immersive_nav", "Immersive Mode", "Secure Settings (ADB)", "Cycles system immersive policy (Normal, Full, Hide Status, Hide Nav).", "WriteSecure", "ImmersiveNavTileService", R.drawable.ic_qs_immersive_nav, false)
     )
 

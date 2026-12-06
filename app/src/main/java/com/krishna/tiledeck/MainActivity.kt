@@ -288,7 +288,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v16.0 | 120 DIRECT NON-ROOT TILES",
+            meta = "v18.0 | 120 DIRECT NON-ROOT TILES",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -572,10 +572,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v16.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v18.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v16.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v18.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -967,8 +967,8 @@ private fun PermissionsPage(onBack: () -> Unit) {
     }
 
     val pkg = context.packageName
-    val secureCmd = "adb shell pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"
-    val allAdbCmd = "adb shell pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && adb shell pm grant $pkg android.permission.DUMP && adb shell pm grant $pkg android.permission.CHANGE_CONFIGURATION"
+    val secureCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"
+    val allAdbCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && pm grant $pkg android.permission.DUMP && pm grant $pkg android.permission.CHANGE_CONFIGURATION"
 
     val list = listOf(
         Triple("Accessibility Service", "App Lock, Instant Lock, Screenshot, Split, Clear Recents", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
@@ -994,7 +994,7 @@ private fun PermissionsPage(onBack: () -> Unit) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Write Secure Settings (ADB / Shizuku)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Unlocks all 18 Secure Settings tiles (Grayscale, Private DNS, Anim Speed, Extra Dim, Refresh Rate, Immersive). Persists across reboots.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f))
+                                Text("Unlocks all 18 Secure Settings tiles (Grayscale, Private DNS, Anim Speed, Extra Dim, Adaptive Battery, App Freezer, GPS). Persists across reboots.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f))
                             }
                             Spacer(Modifier.width(8.dp))
                             Text(

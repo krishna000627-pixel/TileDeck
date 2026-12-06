@@ -1279,22 +1279,22 @@
             </intent-filter>
         </service>
         <service
-            android:name=".tiles.RefreshRateTileService"
+            android:name=".tiles.AdaptiveBatteryTileService"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_qs_refresh_rate"
-            android:label="Refresh Rate"
+            android:icon="@drawable/ic_qs_adaptive_battery"
+            android:label="Adaptive Battery"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
         </service>
         <service
-            android:name=".tiles.ShowTouchesTileService"
+            android:name=".tiles.AppFreezerTileService"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_qs_show_touches"
-            android:label="Show Touches"
+            android:icon="@drawable/ic_qs_app_freezer"
+            android:label="App Freezer"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -1389,11 +1389,11 @@
             </intent-filter>
         </service>
         <service
-            android:name=".tiles.PointerLocationTileService"
+            android:name=".tiles.LocationToggleTileService"
             android:enabled="false"
             android:exported="true"
-            android:icon="@drawable/ic_qs_pointer_location"
-            android:label="Touch Overlay"
+            android:icon="@drawable/ic_qs_location_toggle"
+            android:label="GPS Location"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
