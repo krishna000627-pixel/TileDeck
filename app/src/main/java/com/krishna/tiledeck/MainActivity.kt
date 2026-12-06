@@ -65,6 +65,9 @@ import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.ui.AppLockActivity
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.data.TileSpec
+import com.krishna.tiledeck.island.DynamicIslandController
+import com.krishna.tiledeck.island.DynamicIslandPrefs
+import com.krishna.tiledeck.island.TileDeckNotificationListener
 import com.krishna.tiledeck.tiles.TileActionEngine
 import com.krishna.tiledeck.tiles.TileExecutionResult
 import kotlinx.coroutines.launch
@@ -76,6 +79,7 @@ sealed interface PageRoute {
     data object AppLock : PageRoute
     data object SelfTester : PageRoute
     data object Permissions : PageRoute
+    data object DynamicIsland : PageRoute
 }
 
 data class InstalledAppRow(val label: String, val pkg: String, val icon: ImageBitmap?)
@@ -103,6 +107,7 @@ class MainActivity : ComponentActivity() {
             qsSpec != null -> PageRoute.TileDetail(qsSpec.id)
             intent?.data?.host == "applock" -> PageRoute.AppLock
             intent?.data?.host == "permissions" -> PageRoute.Permissions
+            intent?.data?.host == "island" -> PageRoute.DynamicIsland
             intent?.data?.host == "tester" -> PageRoute.SelfTester
             else -> PageRoute.Deck
         }
@@ -216,6 +221,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                     onOpenCat = { push(PageRoute.Category(it)) },
                     onOpenTile = { push(PageRoute.TileDetail(it)) },
                     onOpenTester = { tab(PageRoute.SelfTester) },
+                    onOpenIsland = { push(PageRoute.DynamicIsland) },
                     onQuickRun = { TileActionEngine.execute(context, it); tick++ },
                     onRemoveFromShade = { spec ->
                         TilePrefs.setTileEnabledInPanel(context, spec, false)
@@ -234,6 +240,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                 is PageRoute.AppLock -> AppLockPage(onBack = { pop() })
                 is PageRoute.SelfTester -> SelfTesterPage(onBack = { pop() })
                 is PageRoute.Permissions -> PermissionsPage(onBack = { pop() })
+                is PageRoute.DynamicIsland -> DynamicIslandPage(onBack = { pop() })
             }
         }
     }
@@ -277,6 +284,7 @@ private fun DeckHomePage(
     onOpenCat: (String) -> Unit,
     onOpenTile: (String) -> Unit,
     onOpenTester: () -> Unit,
+    onOpenIsland: () -> Unit,
     onQuickRun: (String) -> Unit,
     onRemoveFromShade: (TileSpec) -> Unit
 ) {
@@ -288,7 +296,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v18.0 | 120 DIRECT NON-ROOT TILES",
+            meta = "v19.0 | 121 TILES + MOTO G35 ISLAND",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -309,7 +317,7 @@ private fun DeckHomePage(
             value = globalQuery,
             onValueChange = { globalQuery = it },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text("Search all 120 tiles...") },
+            placeholder = { Text("Search all 121 tiles...") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
@@ -343,6 +351,24 @@ private fun DeckHomePage(
 
         Spacer(Modifier.height(12.dp))
 
+        // Dynamic Island Studio Callout (Moto G35 5G Calibrated)
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth().clickable { onOpenIsland() }
+        ) {
+            Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Dynamic Island Studio (Moto G35)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("120Hz cutout-aligned pill for music, notifications, charging & quick actions.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                }
+                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
         // Quick Self-Tester Callout
         Surface(
             shape = RoundedCornerShape(14.dp),
@@ -353,7 +379,7 @@ private fun DeckHomePage(
             Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Self-Tester & Copy Broken Report", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Run diagnostics on all 120 tiles and copy any failures in 1 tap.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    Text("Run diagnostics on all 121 tiles and copy any failures in 1 tap.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                 }
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
@@ -572,10 +598,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v18.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v19.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v18.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v19.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -591,7 +617,7 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { runAll() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                Text("Test All 120", fontSize = 12.sp)
+                Text("Test All 121", fontSize = 12.sp)
             }
             OutlinedButton(onClick = { copyFailedReport() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                 Text("Copy Broken (${failed.size})", fontSize = 12.sp)
@@ -950,6 +976,7 @@ private fun PermissionsPage(onBack: () -> Unit) {
     val a11y = remember(tick) { TileDeckAccessibilityService.instance != null }
     val write = remember(tick) { Settings.System.canWrite(context) }
     val dnd = remember(tick) { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).isNotificationPolicyAccessGranted }
+    val notifAccess = remember(tick) { TileDeckNotificationListener.isEnabled(context) }
     val usage = remember(tick) {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
         val m = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
@@ -974,7 +1001,8 @@ private fun PermissionsPage(onBack: () -> Unit) {
         Triple("Accessibility Service", "App Lock, Instant Lock, Screenshot, Split, Clear Recents", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
         Triple("Modify System Settings", "Direct Brightness, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg"))),
         Triple("Do Not Disturb Policy", "Sound Profile, Study Mode, Meeting, Exam, Total Silence", dnd to Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
-        Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),
+        Triple("Notification Access", "Dynamic Island Live Music (Echo/YT/Amazon) & Notification Pop-ups", notifAccess to Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
     )
 
     val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0) + (if (dumpPerm) 1 else 0) + (if (changeConfigPerm) 1 else 0)
@@ -1236,5 +1264,185 @@ private fun Hold3sRemoveButton(label: String, onRemoved: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DynamicIslandPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    var cfg by remember { mutableStateOf(DynamicIslandPrefs.load(context)) }
+    var calibStatus by remember { mutableStateOf("Moto G35 5G: 1080x2400 FHD+ Center Punch-Hole") }
+    val a11yReady = TileDeckAccessibilityService.instance != null
+    val notifReady = TileDeckNotificationListener.isEnabled(context)
+
+    fun refreshAndSync() {
+        cfg = DynamicIslandPrefs.load(context)
+        DynamicIslandController.syncFromPrefs(context)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        PageHeader(
+            title = "Dynamic Island",
+            meta = if (cfg.enabled) "ACTIVE | 120HZ ZERO-OVERLAY ENGINE" else "OFF | CALIBRATED FOR MOTO G35 5G",
+            onBack = onBack
+        )
+
+        // Master Enable Card
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (cfg.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Enable Dynamic Island", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (a11yReady) "Uses TileDeck Accessibility (zero Draw Over Apps permission needed)."
+                        else "Enable TileDeck Accessibility Service in Permissions tab first.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
+                    )
+                }
+                Switch(
+                    checked = cfg.enabled,
+                    onCheckedChange = { on ->
+                        if (on && !a11yReady) {
+                            Toast.makeText(context, "Enable TileDeck Accessibility Service first", Toast.LENGTH_SHORT).show()
+                        }
+                        DynamicIslandPrefs.setEnabled(context, on)
+                        refreshAndSync()
+                    }
+                )
+            }
+        }
+
+        // Moto G35 5G Cutout Calibration Card
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("MOTO G35 5G CUTOUT CALIBRATION", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Text(calibStatus, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            calibStatus = DynamicIslandPrefs.autoCalibrateFromCutout(context)
+                            refreshAndSync()
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) { Text("Auto-Detect Cutout", fontSize = 11.5.sp) }
+                    OutlinedButton(
+                        onClick = {
+                            DynamicIslandPrefs.resetMotoG35Preset(context)
+                            calibStatus = "Reset to Moto G35 5G Preset (Y=8dp, H=32dp, W=128dp)"
+                            refreshAndSync()
+                        },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) { Text("Moto G35 Preset", fontSize = 11.5.sp) }
+                }
+
+                // Live Fine-Tune Sliders
+                Text("Vertical Y Offset: ${cfg.offsetYDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Slider(
+                    value = cfg.offsetYDp.toFloat(),
+                    onValueChange = {
+                        DynamicIslandPrefs.setOffsetYDp(context, it.toInt())
+                        refreshAndSync()
+                    },
+                    valueRange = -12f..40f
+                )
+
+                Text("Horizontal X Offset: ${cfg.offsetXDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Slider(
+                    value = cfg.offsetXDp.toFloat(),
+                    onValueChange = {
+                        DynamicIslandPrefs.setOffsetXDp(context, it.toInt())
+                        refreshAndSync()
+                    },
+                    valueRange = -40f..40f
+                )
+
+                Text("Pill Height (Camera Wrap): ${cfg.pillHeightDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Slider(
+                    value = cfg.pillHeightDp.toFloat(),
+                    onValueChange = {
+                        DynamicIslandPrefs.setPillHeightDp(context, it.toInt())
+                        refreshAndSync()
+                    },
+                    valueRange = 24f..44f
+                )
+
+                Text("Compact Pill Width: ${cfg.collapsedWidthDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+                Slider(
+                    value = cfg.collapsedWidthDp.toFloat(),
+                    onValueChange = {
+                        DynamicIslandPrefs.setCollapsedWidthDp(context, it.toInt())
+                        refreshAndSync()
+                    },
+                    valueRange = 96f..184f
+                )
+            }
+        }
+
+        // Live Preview Triggers
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("LIVE MORPH PREVIEW", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { DynamicIslandController.triggerTestEvent(context, "music"); refreshAndSync() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Music", fontSize = 11.5.sp) }
+                    OutlinedButton(onClick = { DynamicIslandController.triggerTestEvent(context, "notif"); refreshAndSync() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Notif", fontSize = 11.5.sp) }
+                    OutlinedButton(onClick = { DynamicIslandController.triggerTestEvent(context, "charge"); refreshAndSync() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Charge", fontSize = 11.5.sp) }
+                }
+            }
+        }
+
+        // Feature Toggles
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("MODULES & BEHAVIOR", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                if (!notifReady) {
+                    Text(
+                        "Grant Notification Access in Permissions tab for live Echo/YT/Amazon Music & Telegram pop-ups.",
+                        fontSize = 11.5.sp,
+                        color = Color(0xFFF59E0B)
+                    )
+                }
+                IslandToggleRow("Live Media Player (Album Art + Controls)", cfg.showMedia) { DynamicIslandPrefs.setShowMedia(context, it); refreshAndSync() }
+                IslandToggleRow("Notification Pop-up Banners", cfg.showNotifications) { DynamicIslandPrefs.setShowNotifications(context, it); refreshAndSync() }
+                IslandToggleRow("Charging & TurboPower HUD", cfg.showCharging) { DynamicIslandPrefs.setShowCharging(context, it); refreshAndSync() }
+                IslandToggleRow("Auto-Hide in Landscape Games / Video", cfg.hideInLandscape) { DynamicIslandPrefs.setHideInLandscape(context, it); refreshAndSync() }
+                IslandToggleRow("Zero-Footprint (Hide Pill When Idle)", cfg.hideWhenIdle) { DynamicIslandPrefs.setHideWhenIdle(context, it); refreshAndSync() }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IslandToggleRow(label: String, checked: Boolean, onChanged: (Boolean) -> Unit) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChanged)
     }
 }

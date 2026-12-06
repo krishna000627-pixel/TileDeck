@@ -136,7 +136,8 @@ object TileCatalog {
         TileSpec(117, "high_contrast_text", "High Contrast", "Secure Settings (ADB)", "Toggles crisp high-contrast system text outline for outdoor legibility.", "WriteSecure", "HighContrastTextTileService", R.drawable.ic_qs_high_contrast_text, false),
         TileSpec(118, "power_btn_lock", "Power Instant Lock", "Secure Settings (ADB)", "Toggles whether pressing the Power key locks the device immediately.", "WriteSecure", "PowerBtnLockTileService", R.drawable.ic_qs_power_btn_lock, false),
         TileSpec(119, "location_toggle", "GPS Location", "Secure Settings (ADB)", "Toggles system Location / GPS directly via Settings.Secure.", "WriteSecure", "LocationToggleTileService", R.drawable.ic_qs_location_toggle, false),
-        TileSpec(120, "immersive_nav", "Immersive Mode", "Secure Settings (ADB)", "Cycles system immersive policy (Normal, Full, Hide Status, Hide Nav).", "WriteSecure", "ImmersiveNavTileService", R.drawable.ic_qs_immersive_nav, false)
+        TileSpec(120, "immersive_nav", "Immersive Mode", "Secure Settings (ADB)", "Cycles system immersive policy (Normal, Full, Hide Status, Hide Nav).", "WriteSecure", "ImmersiveNavTileService", R.drawable.ic_qs_immersive_nav, false),
+        TileSpec(121, "dynamic_island", "Dynamic Island", "Stealth & Direct", "Toggles Moto G35 calibrated 120Hz Dynamic Island around punch-hole camera.", "Accessibility", "DynamicIslandTileService", R.drawable.ic_qs_dynamic_island, true)
     )
 
     val categories: List<String> = allTiles.map { it.category }.distinct()

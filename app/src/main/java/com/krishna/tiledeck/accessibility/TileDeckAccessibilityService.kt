@@ -1,13 +1,18 @@
 package com.krishna.tiledeck.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.krishna.tiledeck.data.TilePrefs
+import com.krishna.tiledeck.island.DynamicIslandController
 import com.krishna.tiledeck.ui.AppLockActivity
 
 class TileDeckAccessibilityService : AccessibilityService() {
@@ -31,9 +36,34 @@ class TileDeckAccessibilityService : AccessibilityService() {
         "com.motorola.camera3"
     )
 
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_POWER_CONNECTED -> DynamicIslandController.onPowerEvent(applicationContext, true)
+                Intent.ACTION_POWER_DISCONNECTED -> DynamicIslandController.onPowerEvent(applicationContext, false)
+            }
+        }
+    }
+    private var receiverRegistered = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_POWER_CONNECTED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            }
+            runCatching { registerReceiver(powerReceiver, filter) }
+            receiverRegistered = true
+        }
+        DynamicIslandController.attach(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        DynamicIslandController.onConfigurationChanged(newConfig)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -97,6 +127,11 @@ class TileDeckAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() {
         cancelRelockTimer()
+        DynamicIslandController.detach()
+        if (receiverRegistered) {
+            runCatching { unregisterReceiver(powerReceiver) }
+            receiverRegistered = false
+        }
         super.onDestroy()
         if (instance === this) instance = null
     }

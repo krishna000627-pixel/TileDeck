@@ -32,6 +32,8 @@ import android.view.KeyEvent
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.data.TilePrefs
+import com.krishna.tiledeck.island.DynamicIslandController
+import com.krishna.tiledeck.island.DynamicIslandPrefs
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -193,6 +195,7 @@ object TileActionEngine {
                 "power_btn_lock" -> toggleSecureInt(context, "power_btn_lock", "power_button_instantly_locks", "Instant Lock", "Delayed", dryRunTest)
                 "location_toggle" -> toggleLocationMode(context, dryRunTest)
                 "immersive_nav" -> cycleImmersivePolicy(context, dryRunTest)
+                "dynamic_island" -> toggleDynamicIsland(context, dryRunTest)
                 else -> TileExecutionResult(!cur, if (!cur) "Active" else "Off")
             }
         }.getOrElse { e ->
@@ -784,5 +787,17 @@ object TileActionEngine {
         }
         if (!dryRun) Settings.Global.putString(context.contentResolver, "policy_control", nextVal.ifEmpty { null })
         return TileExecutionResult(active, label, true, "OK ($label)")
+    }
+
+    private fun toggleDynamicIsland(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (TileDeckAccessibilityService.instance == null) {
+            return TileExecutionResult(false, "Need A11y", false, "Enable TileDeck Accessibility Service in Permissions tab")
+        }
+        val next = !DynamicIslandPrefs.load(context).enabled
+        if (!dryRun) {
+            DynamicIslandPrefs.setEnabled(context, next)
+            DynamicIslandController.syncFromPrefs(context)
+        }
+        return TileExecutionResult(next, if (next) "Island ON" else "Off", true, "OK")
     }
 }

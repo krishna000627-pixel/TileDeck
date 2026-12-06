@@ -1,6 +1,6 @@
 package com.krishna.tiledeck.tiles
 
-// 120 separate Quick Settings TileService classes (102 standard + 18 WRITE_SECURE_SETTINGS ADB)
+// 121 separate Quick Settings TileService classes (102 standard + 18 WRITE_SECURE_SETTINGS ADB)
 class LiveSyncTileService : BaseDeckTileService("live_sync")
 class AppLockToggleTileService : BaseDeckTileService("app_lock_toggle")
 class LockCurrentAppTileService : BaseDeckTileService("lock_current_app")
@@ -121,3 +121,4 @@ class HighContrastTextTileService : BaseDeckTileService("high_contrast_text")
 class PowerBtnLockTileService : BaseDeckTileService("power_btn_lock")
 class LocationToggleTileService : BaseDeckTileService("location_toggle")
 class ImmersiveNavTileService : BaseDeckTileService("immersive_nav")
+class DynamicIslandTileService : BaseDeckTileService("dynamic_island")
