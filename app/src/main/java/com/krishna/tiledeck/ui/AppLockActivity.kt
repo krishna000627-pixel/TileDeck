@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.os.BatteryManager
 import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
@@ -77,6 +79,24 @@ class AppLockActivity : FragmentActivity() {
 
     private var targetPkg: String = ""
     private var isPreviewMode: Boolean = false
+    private var volUpTapCount: Int = 0
+    private var lastVolUpMs: Long = 0L
+    private var onFailsafeTriggered: (() -> Unit)? = null
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            val now = System.currentTimeMillis()
+            if (now - lastVolUpMs > 2500L) volUpTapCount = 0
+            lastVolUpMs = now
+            volUpTapCount++
+            if (volUpTapCount >= 5) {
+                volUpTapCount = 0
+                onFailsafeTriggered?.invoke()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +167,11 @@ class AppLockActivity : FragmentActivity() {
         setContent {
             var activeCover by remember { mutableStateOf(initialCover) }
             var patternMode by remember { mutableStateOf(patternModeInit) }
+            var stealthBlankState by remember { mutableStateOf(stealthBlank && !shuffleInit) }
+            var invisibleDotsState by remember { mutableStateOf(invisibleDots) }
+            var failsafeBanner by remember { mutableStateOf(false) }
+            var cornerTaps by remember { mutableIntStateOf(0) }
+            var lastCornerTapMs by remember { mutableLongStateOf(0L) }
             var entered by remember { mutableStateOf("") }
             var error by remember { mutableStateOf(false) }
             var failCount by remember { mutableIntStateOf(0) }
@@ -157,6 +182,28 @@ class AppLockActivity : FragmentActivity() {
                     if (shuffleInit) (0..9).map { it.toString() }.shuffled()
                     else listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
                 )
+            }
+
+            fun activateFailsafe() {
+                AppLockFeatures.resetStealthToSafeMode(this@AppLockActivity)
+                activeCover = "none"
+                patternMode = false
+                stealthBlankState = false
+                invisibleDotsState = false
+                cooldownLeft = 0
+                mindfulLeft = 0
+                failCount = 0
+                error = false
+                entered = ""
+                digits = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
+                failsafeBanner = true
+                Toast.makeText(this@AppLockActivity, "Failsafe active: stealth & decoys disabled", Toast.LENGTH_SHORT).show()
+                if (canUseBiometric()) launchBiometric { unlockSuccess() }
+            }
+
+            DisposableEffect(Unit) {
+                onFailsafeTriggered = { activateFailsafe() }
+                onDispose { onFailsafeTriggered = null }
             }
             val shake = remember { Animatable(0f) }
             val scope = rememberCoroutineScope()
@@ -235,8 +282,8 @@ class AppLockActivity : FragmentActivity() {
                             animRing = animRing,
                             oneHanded = oneHanded,
                             flatKeys = flatKeys,
-                            stealthBlank = stealthBlank,
-                            invisibleDots = invisibleDots,
+                            stealthBlank = stealthBlankState,
+                            invisibleDots = invisibleDotsState,
                             useHaptics = useHaptics,
                             useBio = useBio,
                             patternMode = patternMode,
@@ -272,6 +319,38 @@ class AppLockActivity : FragmentActivity() {
                                 else onWrongAttempt("Pattern:$seq")
                             }
                         )
+                    }
+                    // Secret 5-tap top-left emergency failsafe hotspot (works on every cover & lock mode)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .size(56.dp)
+                            .clickable {
+                                val now = System.currentTimeMillis()
+                                if (now - lastCornerTapMs > 2500L) cornerTaps = 0
+                                lastCornerTapMs = now
+                                cornerTaps++
+                                if (cornerTaps >= 5) {
+                                    cornerTaps = 0
+                                    activateFailsafe()
+                                }
+                            }
+                    )
+                    if (failsafeBanner) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFF10B981),
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 42.dp)
+                        ) {
+                            Text(
+                                "SAFE MODE: STEALTH RESET",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.Black,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }

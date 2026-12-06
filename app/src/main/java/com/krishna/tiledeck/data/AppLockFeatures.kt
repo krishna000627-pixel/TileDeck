@@ -132,8 +132,40 @@ object AppLockFeatures {
         return prefs(context).getBoolean("f_$key", def)
     }
 
+    private val coverKeys = listOf("cover_fake_crash", "cover_calc", "cover_sys_update", "cover_no_net", "cover_storage_full")
+    private val stealthDangerKeys = listOf(
+        "shuffle_keypad", "reshuffle_on_fail", "stealth_blank_keys", "invisible_dots",
+        "hide_pattern_line", "mode_pattern", "mindful_wait_5s", "lockout_3_fails",
+        "cover_fake_crash", "cover_calc", "cover_sys_update", "cover_no_net", "cover_storage_full"
+    )
+
     fun setEnabled(context: Context, key: String, enabled: Boolean) {
-        prefs(context).edit().putBoolean("f_$key", enabled).apply()
+        val editor = prefs(context).edit().putBoolean("f_$key", enabled)
+        if (enabled) {
+            // Failsafe Conflict Guard 1: Never allow Blank Key Labels + Shuffled Keypad together
+            if (key == "stealth_blank_keys") {
+                editor.putBoolean("f_shuffle_keypad", false)
+                editor.putBoolean("f_reshuffle_on_fail", false)
+            } else if (key == "shuffle_keypad" || key == "reshuffle_on_fail") {
+                editor.putBoolean("f_stealth_blank_keys", false)
+            }
+            // Failsafe Conflict Guard 2: Only one Decoy Cover active at a time
+            if (key in coverKeys) {
+                coverKeys.filter { it != key }.forEach { editor.putBoolean("f_$it", false) }
+            }
+        }
+        editor.apply()
+    }
+
+    /**
+     * Emergency Failsafe: disables all stealth, decoy, pattern, and lockout modifiers
+     * so the user immediately gets a standard visible PIN + System Biometric screen.
+     */
+    fun resetStealthToSafeMode(context: Context) {
+        val editor = prefs(context).edit()
+        stealthDangerKeys.forEach { editor.putBoolean("f_$it", false) }
+        editor.putBoolean("f_bio_enabled", true)
+        editor.apply()
     }
 
     fun enabledCount(context: Context): Int = all.count { isEnabled(context, it.key) }

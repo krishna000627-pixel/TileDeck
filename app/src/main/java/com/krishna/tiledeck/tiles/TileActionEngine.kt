@@ -1,5 +1,6 @@
 package com.krishna.tiledeck.tiles
 
+import android.Manifest
 import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ClipData
@@ -173,6 +174,25 @@ object TileActionEngine {
                     if (!dryRunTest) context.sendBroadcast(Intent("com.krishna.tiledeck.CUSTOM_TRIGGER"))
                     TileExecutionResult(true, "Fired")
                 }
+
+                "grayscale_mode" -> toggleGrayscale(context, dryRunTest)
+                "private_dns" -> cyclePrivateDns(context, dryRunTest)
+                "anim_scale" -> cycleAnimScale(context, dryRunTest)
+                "extra_dim" -> toggleSecureInt(context, "reduce_bright_colors_activated", "Extra Dim", "Off", dryRunTest)
+                "night_light" -> toggleSecureInt(context, "night_display_activated", "Warm On", "Off", dryRunTest)
+                "color_inversion" -> toggleSecureInt(context, Settings.Secure.ACCESSIBILITY_DISPLAY_INVERSION_ENABLED, "Inverted", "Normal", dryRunTest)
+                "refresh_rate" -> cycleRefreshRate(context, dryRunTest)
+                "show_touches" -> toggleSystemViaSecure(context, "show_touches", "Touches On", "Off", dryRunTest)
+                "stay_awake_charge" -> toggleStayAwakeCharge(context, dryRunTest)
+                "lockscreen_privacy" -> toggleLockscreenPrivacy(context, dryRunTest)
+                "battery_saver_adb" -> toggleGlobalInt(context, "low_power", "Saver On", "Off", dryRunTest)
+                "adb_wifi_toggle" -> toggleGlobalInt(context, "adb_wifi_enabled", "Wi-Fi ADB", "Off", dryRunTest)
+                "usb_debug_toggle" -> toggleGlobalInt(context, Settings.Global.ADB_ENABLED, "USB Debug", "Off", dryRunTest)
+                "headsup_notifs" -> toggleGlobalIntInverted(context, "heads_up_notifications_enabled", "Muted", "Allowed", dryRunTest)
+                "high_contrast_text" -> toggleSecureInt(context, "high_text_contrast_enabled", "High Contrast", "Normal", dryRunTest)
+                "power_btn_lock" -> toggleSecureInt(context, "power_button_instantly_locks", "Instant Lock", "Delayed", dryRunTest)
+                "pointer_location" -> toggleSystemViaSecure(context, "pointer_location", "HUD On", "Off", dryRunTest)
+                "immersive_nav" -> cycleImmersivePolicy(context, dryRunTest)
                 else -> TileExecutionResult(!cur, if (!cur) "Active" else "Off")
             }
         }.getOrElse { e ->
@@ -607,5 +627,145 @@ object TileActionEngine {
         val s = sm.getDefaultSensor(type)
             ?: return TileExecutionResult(false, "No Sensor", false, "Hardware sensor type $type unavailable")
         return TileExecutionResult(true, label, true, "OK (${s.name})")
+    }
+
+    fun hasWriteSecureSettings(context: Context): Boolean =
+        context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+
+    private fun needSecureResult(): TileExecutionResult =
+        TileExecutionResult(false, "Need ADB", false, "Grant WRITE_SECURE_SETTINGS via ADB/Shizuku in Permissions tab")
+
+    private fun toggleGrayscale(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val enabled = Settings.Secure.getInt(context.contentResolver, "accessibility_display_daltonizer_enabled", 0) == 1
+        val next = !enabled
+        if (!dryRun) {
+            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
+            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
+        }
+        return TileExecutionResult(next, if (next) "Mono On" else "Color", true, "OK")
+    }
+
+    private fun cyclePrivateDns(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val curMode = Settings.Global.getString(context.contentResolver, "private_dns_mode") ?: "opportunistic"
+        val curHost = Settings.Global.getString(context.contentResolver, "private_dns_specifier") ?: ""
+        val (nextMode, nextHost, label, active) = when {
+            curMode == "opportunistic" -> Quad("hostname", "dns.adguard-dns.com", "AdGuard", true)
+            curMode == "hostname" && curHost.contains("adguard", true) -> Quad("hostname", "one.one.one.one", "Cloudflare", true)
+            curMode == "hostname" -> Quad("off", "", "DNS Off", false)
+            else -> Quad("opportunistic", "", "Auto DNS", true)
+        }
+        if (!dryRun) {
+            if (nextHost.isNotEmpty()) {
+                Settings.Global.putString(context.contentResolver, "private_dns_specifier", nextHost)
+            }
+            Settings.Global.putString(context.contentResolver, "private_dns_mode", nextMode)
+        }
+        return TileExecutionResult(active, label, true, "OK ($nextMode${if (nextHost.isNotEmpty()) ":$nextHost" else ""})")
+    }
+
+    private data class Quad(val a: String, val b: String, val c: String, val d: Boolean)
+
+    private fun cycleAnimScale(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f)
+        val next = when {
+            cur > 0.75f -> 0.5f
+            cur > 0.25f -> 0.0f
+            else -> 1.0f
+        }
+        if (!dryRun) {
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.WINDOW_ANIMATION_SCALE, next)
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, next)
+            Settings.Global.putFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, next)
+        }
+        val label = if (next == 0.0f) "0x Instant" else "${next}x"
+        return TileExecutionResult(next < 1.0f, label, true, "OK ($label)")
+    }
+
+    private fun cycleRefreshRate(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val curPeak = Settings.System.getFloat(context.contentResolver, "peak_refresh_rate", 0f)
+        val (nextPeak, nextMin, label, active) = when {
+            curPeak <= 0f || curPeak > 95f -> TripleRate(60f, 60f, "60Hz Saver", false)
+            curPeak <= 65f -> TripleRate(120f, 120f, "120Hz Max", true)
+            else -> TripleRate(0f, 0f, "Auto Hz", true)
+        }
+        if (!dryRun) {
+            if (nextPeak <= 0f) {
+                Settings.System.putString(context.contentResolver, "peak_refresh_rate", null)
+                Settings.System.putString(context.contentResolver, "min_refresh_rate", null)
+            } else {
+                Settings.System.putFloat(context.contentResolver, "peak_refresh_rate", nextPeak)
+                Settings.System.putFloat(context.contentResolver, "min_refresh_rate", nextMin)
+            }
+        }
+        return TileExecutionResult(active, label, true, "OK ($label)")
+    }
+
+    private data class TripleRate(val peak: Float, val min: Float, val label: String, val active: Boolean)
+
+    private fun toggleSecureInt(context: Context, key: String, onLbl: String, offLbl: String, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = Settings.Secure.getInt(context.contentResolver, key, 0) == 1
+        val next = !cur
+        if (!dryRun) Settings.Secure.putInt(context.contentResolver, key, if (next) 1 else 0)
+        return TileExecutionResult(next, if (next) onLbl else offLbl, true, "OK")
+    }
+
+    private fun toggleGlobalInt(context: Context, key: String, onLbl: String, offLbl: String, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = Settings.Global.getInt(context.contentResolver, key, 0) == 1
+        val next = !cur
+        if (!dryRun) Settings.Global.putInt(context.contentResolver, key, if (next) 1 else 0)
+        return TileExecutionResult(next, if (next) onLbl else offLbl, true, "OK")
+    }
+
+    private fun toggleGlobalIntInverted(context: Context, key: String, mutedLbl: String, allowedLbl: String, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val curEnabled = Settings.Global.getInt(context.contentResolver, key, 1) == 1
+        val nextEnabled = !curEnabled
+        if (!dryRun) Settings.Global.putInt(context.contentResolver, key, if (nextEnabled) 1 else 0)
+        val isMuted = !nextEnabled
+        return TileExecutionResult(isMuted, if (isMuted) mutedLbl else allowedLbl, true, "OK")
+    }
+
+    private fun toggleSystemViaSecure(context: Context, key: String, onLbl: String, offLbl: String, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = Settings.System.getInt(context.contentResolver, key, 0) == 1
+        val next = !cur
+        if (!dryRun) Settings.System.putInt(context.contentResolver, key, if (next) 1 else 0)
+        return TileExecutionResult(next, if (next) onLbl else offLbl, true, "OK")
+    }
+
+    private fun toggleStayAwakeCharge(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = Settings.Global.getInt(context.contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, 0) != 0
+        val next = !cur
+        if (!dryRun) Settings.Global.putInt(context.contentResolver, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, if (next) 7 else 0)
+        return TileExecutionResult(next, if (next) "Awake On" else "Off", true, "OK")
+    }
+
+    private fun toggleLockscreenPrivacy(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val curAllowPrivate = Settings.Secure.getInt(context.contentResolver, "lock_screen_allow_private_notifications", 1) == 1
+        val nextAllowPrivate = !curAllowPrivate
+        if (!dryRun) Settings.Secure.putInt(context.contentResolver, "lock_screen_allow_private_notifications", if (nextAllowPrivate) 1 else 0)
+        val hidden = !nextAllowPrivate
+        return TileExecutionResult(hidden, if (hidden) "Hidden" else "Visible", true, "OK")
+    }
+
+    private fun cycleImmersivePolicy(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = Settings.Global.getString(context.contentResolver, "policy_control") ?: ""
+        val (nextVal, label, active) = when (cur) {
+            "" -> Triple("immersive.full=*", "Full Hide", true)
+            "immersive.full=*" -> Triple("immersive.status=*", "Hide Status", true)
+            "immersive.status=*" -> Triple("immersive.navigation=*", "Hide Nav", true)
+            else -> Triple("", "Normal", false)
+        }
+        if (!dryRun) Settings.Global.putString(context.contentResolver, "policy_control", nextVal.ifEmpty { null })
+        return TileExecutionResult(active, label, true, "OK ($label)")
     }
 }

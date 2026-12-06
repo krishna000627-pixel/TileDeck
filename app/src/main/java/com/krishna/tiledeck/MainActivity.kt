@@ -1,6 +1,8 @@
 package com.krishna.tiledeck
 
+import android.Manifest
 import android.app.AppOpsManager
+import android.content.pm.PackageManager
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -212,6 +214,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                 is PageRoute.Deck -> DeckHomePage(
                     dark = dark, tick = tick, onToggleTheme = onToggleTheme,
                     onOpenCat = { push(PageRoute.Category(it)) },
+                    onOpenTile = { push(PageRoute.TileDetail(it)) },
                     onOpenTester = { tab(PageRoute.SelfTester) },
                     onQuickRun = { TileActionEngine.execute(context, it); tick++ },
                     onRemoveFromShade = { spec ->
@@ -272,6 +275,7 @@ private fun DeckHomePage(
     tick: Int,
     onToggleTheme: () -> Unit,
     onOpenCat: (String) -> Unit,
+    onOpenTile: (String) -> Unit,
     onOpenTester: () -> Unit,
     onQuickRun: (String) -> Unit,
     onRemoveFromShade: (TileSpec) -> Unit
@@ -284,7 +288,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v13.0 | 102 DIRECT NON-ROOT TILES",
+            meta = "v16.0 | 120 DIRECT NON-ROOT TILES",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -299,6 +303,44 @@ private fun DeckHomePage(
             MetricBox("ROOT", "NONE", Modifier.weight(1f))
         }
 
+        Spacer(Modifier.height(10.dp))
+        var globalQuery by remember { mutableStateOf("") }
+        OutlinedTextField(
+            value = globalQuery,
+            onValueChange = { globalQuery = it },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            placeholder = { Text("Search all 120 tiles...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp)
+        )
+        if (globalQuery.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            val matches = TileCatalog.allTiles.filter {
+                it.name.contains(globalQuery, true) || it.description.contains(globalQuery, true) || it.id.contains(globalQuery, true)
+            }.take(8)
+            matches.forEach { spec ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp).clickable { onOpenTile(spec.id) }
+                ) {
+                    Row(modifier = Modifier.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(painter = painterResource(spec.iconRes), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Text(spec.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text(spec.category, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(12.dp))
 
         // Quick Self-Tester Callout
@@ -311,7 +353,7 @@ private fun DeckHomePage(
             Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Self-Tester & Copy Broken Report", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Run diagnostics on all 102 tiles and copy any failures in 1 tap.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    Text("Run diagnostics on all 120 tiles and copy any failures in 1 tap.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                 }
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
@@ -476,6 +518,37 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
                 }
             }
         }
+        if (spec.id.startsWith("custom_app_")) {
+            val slotNum = spec.id.removePrefix("custom_app_").toIntOrNull() ?: 1
+            var assigned by remember(tick) { mutableStateOf(TilePrefs.getCustomAppSlot(context, slotNum)) }
+            val launchables = remember {
+                val pm = context.packageManager
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+                    .distinctBy { it.second }
+                    .sortedBy { it.first.lowercase() }
+            }
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Assign App for Slot $slotNum", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (assigned.isBlank()) "Currently unassigned" else "Assigned: $assigned", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                    launchables.take(16).forEach { (label, pkg) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
+                                TilePrefs.setCustomAppSlot(context, slotNum, pkg)
+                                assigned = pkg
+                                onChanged()
+                                Toast.makeText(context, "Slot $slotNum -> $label", Toast.LENGTH_SHORT).show()
+                            }.padding(vertical = 6.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(label, fontSize = 13.sp, fontWeight = if (pkg == assigned) FontWeight.Bold else FontWeight.Normal)
+                            if (pkg == assigned) Text("SET", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -499,10 +572,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v13.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v16.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v13.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v16.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -518,7 +591,7 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { runAll() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                Text("Test All 102", fontSize = 12.sp)
+                Text("Test All 120", fontSize = 12.sp)
             }
             OutlinedButton(onClick = { copyFailedReport() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                 Text("Copy Broken (${failed.size})", fontSize = 12.sp)
@@ -788,6 +861,29 @@ private fun AppLockPage(onBack: () -> Unit) {
                             }
                         }
                     }
+
+                    Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Emergency Failsafe", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "If stealth or decoy settings ever make unlocking hard: press Volume Up 5x rapidly OR tap the top-left corner 5x on any lock screen to force Safe Mode (standard PIN + Biometric).",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    AppLockFeatures.resetStealthToSafeMode(context)
+                                    tick++
+                                    Toast.makeText(context, "All stealth & decoy modes reset to Safe Mode", Toast.LENGTH_SHORT).show()
+                                }) { Text("Safe Mode Reset", fontSize = 11.5.sp) }
+                                OutlinedButton(onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("TileDeck Config", AppLockFeatures.exportSummaryJson(context)))
+                                    Toast.makeText(context, "Config JSON copied", Toast.LENGTH_SHORT).show()
+                                }) { Text("Export JSON", fontSize = 11.5.sp) }
+                            }
+                        }
+                    }
                 }
             }
             2 -> {
@@ -860,17 +956,127 @@ private fun PermissionsPage(onBack: () -> Unit) {
         else @Suppress("DEPRECATION") ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         m == AppOpsManager.MODE_ALLOWED
     }
+    val writeSecure = remember(tick) {
+        context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+    }
+    val dumpPerm = remember(tick) {
+        context.checkSelfPermission(Manifest.permission.DUMP) == PackageManager.PERMISSION_GRANTED
+    }
+    val changeConfigPerm = remember(tick) {
+        context.checkSelfPermission(Manifest.permission.CHANGE_CONFIGURATION) == PackageManager.PERMISSION_GRANTED
+    }
+
+    val pkg = context.packageName
+    val secureCmd = "adb shell pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"
+    val allAdbCmd = "adb shell pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && adb shell pm grant $pkg android.permission.DUMP && adb shell pm grant $pkg android.permission.CHANGE_CONFIGURATION"
 
     val list = listOf(
         Triple("Accessibility Service", "App Lock, Instant Lock, Screenshot, Split, Clear Recents", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
-        Triple("Modify System Settings", "Direct Brightness, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}"))),
+        Triple("Modify System Settings", "Direct Brightness, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg"))),
         Triple("Do Not Disturb Policy", "Sound Profile, Study Mode, Meeting, Exam, Total Silence", dnd to Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
         Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     )
 
+    val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0) + (if (dumpPerm) 1 else 0) + (if (changeConfigPerm) 1 else 0)
+    val totalCount = list.size + 3
+
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        PageHeader(title = "Permissions", meta = "${list.count { it.third.first }} / ${list.size} GRANTED (ZERO ROOT, ZERO OVERLAY)", onBack = onBack)
+        PageHeader(title = "Permissions", meta = "$grantedTotal / $totalCount GRANTED (ZERO ROOT, ZERO OVERLAY)", onBack = onBack)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (writeSecure) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Write Secure Settings (ADB / Shizuku)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("Unlocks all 18 Secure Settings tiles (Grayscale, Private DNS, Anim Speed, Extra Dim, Refresh Rate, Immersive). Persists across reboots.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f))
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (writeSecure) "GRANTED" else "ADB NEEDED",
+                                fontSize = 10.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = if (writeSecure) MaterialTheme.colorScheme.primary else Color(0xFFF59E0B)
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "SECURE: ${if (writeSecure) "OK" else "NO"}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (writeSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            )
+                            Text(
+                                "DUMP: ${if (dumpPerm) "OK" else "NO"}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (dumpPerm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            )
+                            Text(
+                                "CONFIG: ${if (changeConfigPerm) "OK" else "NO"}",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (changeConfigPerm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.background,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                secureCmd,
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("TileDeck ADB", secureCmd))
+                                    Toast.makeText(context, "Copied WRITE_SECURE_SETTINGS command", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) { Text("Copy Secure Cmd", fontSize = 11.5.sp) }
+                            OutlinedButton(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("TileDeck All ADB", allAdbCmd))
+                                    Toast.makeText(context, "Copied all 3 ADB grant commands", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) { Text("Copy All 3", fontSize = 11.5.sp) }
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val i = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    runCatching { context.startActivity(i) }
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text("Dev Options", fontSize = 11.5.sp) }
+                            OutlinedButton(
+                                onClick = { tick++ },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text("Re-check", fontSize = 11.5.sp) }
+                        }
+                    }
+                }
+            }
             items(list) { (t, d, pair) ->
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, if (pair.first) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
