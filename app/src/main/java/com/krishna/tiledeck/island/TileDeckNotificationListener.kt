@@ -13,6 +13,8 @@ import android.media.session.PlaybackState
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.krishna.tiledeck.essentials.EdgeLightingController
+import com.krishna.tiledeck.essentials.EssentialsEngine
 
 data class IslandMediaState(
     val packageName: String,
@@ -148,6 +150,8 @@ class TileDeckNotificationListener : NotificationListenerService() {
             contentIntent = notif.contentIntent
         )
         DynamicIslandController.onNotificationPosted(item)
+        EdgeLightingController.triggerPulse(applicationContext, forcePreview = false)
+        EssentialsEngine.triggerFlashPulse(applicationContext, forcePreview = false)
     }
 
     private fun resolveAppName(pkg: String): String {

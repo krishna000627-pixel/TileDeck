@@ -33,6 +33,9 @@ import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.island.DynamicIslandController
+import com.krishna.tiledeck.essentials.EdgeLightingController
+import com.krishna.tiledeck.essentials.EssentialsEngine
+import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.island.DynamicIslandPrefs
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -196,6 +199,9 @@ object TileActionEngine {
                 "location_toggle" -> toggleLocationMode(context, dryRunTest)
                 "immersive_nav" -> cycleImmersivePolicy(context, dryRunTest)
                 "dynamic_island" -> toggleDynamicIsland(context, dryRunTest)
+                "edge_lighting" -> toggleEdgeLightingTile(context, dryRunTest)
+                "clock_seconds" -> toggleClockSecondsTile(context, dryRunTest)
+                "flash_pulse_notif" -> toggleFlashPulseTile(context, dryRunTest)
                 else -> TileExecutionResult(!cur, if (!cur) "Active" else "Off")
             }
         }.getOrElse { e ->
@@ -799,5 +805,33 @@ object TileActionEngine {
             DynamicIslandController.syncFromPrefs(context)
         }
         return TileExecutionResult(next, if (next) "Island ON" else "Off", true, "OK")
+    }
+
+    private fun toggleEdgeLightingTile(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (TileDeckAccessibilityService.instance == null) {
+            return TileExecutionResult(false, "Need A11y", false, "Enable TileDeck Accessibility Service in Permissions tab")
+        }
+        val next = !EssentialsPrefs.load(context).edgeLightingEnabled
+        if (!dryRun) {
+            EssentialsPrefs.setEdgeLightingEnabled(context, next)
+            if (next) EdgeLightingController.triggerPulse(context, forcePreview = true)
+        }
+        return TileExecutionResult(next, if (next) "Edge ON" else "Off", true, "OK")
+    }
+
+    private fun toggleClockSecondsTile(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val next = !EssentialsPrefs.load(context).clockSeconds
+        if (!dryRun) EssentialsEngine.applyClockSeconds(context, next)
+        return TileExecutionResult(next, if (next) "HH:MM:SS" else "HH:MM", true, "OK")
+    }
+
+    private fun toggleFlashPulseTile(context: Context, dryRun: Boolean): TileExecutionResult {
+        val next = !EssentialsPrefs.load(context).flashOnNotif
+        if (!dryRun) {
+            EssentialsPrefs.setFlashOnNotif(context, next)
+            if (next) EssentialsEngine.triggerFlashPulse(context, forcePreview = true)
+        }
+        return TileExecutionResult(next, if (next) "Flash ON" else "Off", true, "OK")
     }
 }

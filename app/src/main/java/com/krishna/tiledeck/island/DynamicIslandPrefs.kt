@@ -15,7 +15,14 @@ data class IslandConfig(
     val showNotifications: Boolean,
     val showCharging: Boolean,
     val hideInLandscape: Boolean,
-    val hideWhenIdle: Boolean
+    val hideWhenIdle: Boolean,
+    val splitSecondBall: Boolean,       // Detached teardrop/second bubble beside main pill
+    val stretchMode: String,            // "center", "left", "right"
+    val compactStyle: String,           // "waves_audio", "art_waves", "telemetry", "minimal"
+    val islandTheme: String,            // "obsidian", "glass", "emerald", "cyber", "sunset"
+    val githubEnabled: Boolean,
+    val githubRepo: String,             // e.g. "krishna000627-pixel/TileDeck"
+    val githubToken: String             // Optional PAT for private repos / 5000 req/hr
 )
 
 object DynamicIslandPrefs {
@@ -25,7 +32,7 @@ object DynamicIslandPrefs {
     const val MOTO_G35_Y_DP = 8
     const val MOTO_G35_X_DP = 0
     const val MOTO_G35_HEIGHT_DP = 32
-    const val MOTO_G35_WIDTH_DP = 128
+    const val MOTO_G35_WIDTH_DP = 132
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -42,7 +49,14 @@ object DynamicIslandPrefs {
             showNotifications = p.getBoolean("show_notifs", true),
             showCharging = p.getBoolean("show_charging", true),
             hideInLandscape = p.getBoolean("hide_landscape", true),
-            hideWhenIdle = p.getBoolean("hide_idle", false)
+            hideWhenIdle = p.getBoolean("hide_idle", false),
+            splitSecondBall = p.getBoolean("split_second_ball", true),
+            stretchMode = p.getString("stretch_mode", "center") ?: "center",
+            compactStyle = p.getString("compact_style", "waves_audio") ?: "waves_audio",
+            islandTheme = p.getString("island_theme", "obsidian") ?: "obsidian",
+            githubEnabled = p.getBoolean("github_enabled", false),
+            githubRepo = p.getString("github_repo", "krishna000627-pixel/TileDeck") ?: "krishna000627-pixel/TileDeck",
+            githubToken = p.getString("github_token", "") ?: ""
         )
     }
 
@@ -50,12 +64,24 @@ object DynamicIslandPrefs {
     fun setOffsetYDp(context: Context, value: Int) = prefs(context).edit().putInt("offset_y_dp", value.coerceIn(-16, 48)).apply()
     fun setOffsetXDp(context: Context, value: Int) = prefs(context).edit().putInt("offset_x_dp", value.coerceIn(-48, 48)).apply()
     fun setPillHeightDp(context: Context, value: Int) = prefs(context).edit().putInt("pill_height_dp", value.coerceIn(24, 46)).apply()
-    fun setCollapsedWidthDp(context: Context, value: Int) = prefs(context).edit().putInt("collapsed_width_dp", value.coerceIn(96, 190)).apply()
+    fun setCollapsedWidthDp(context: Context, value: Int) = prefs(context).edit().putInt("collapsed_width_dp", value.coerceIn(96, 196)).apply()
     fun setShowMedia(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_media", value).apply()
     fun setShowNotifications(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_notifs", value).apply()
     fun setShowCharging(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_charging", value).apply()
     fun setHideInLandscape(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_landscape", value).apply()
     fun setHideWhenIdle(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_idle", value).apply()
+    fun setSplitSecondBall(context: Context, value: Boolean) = prefs(context).edit().putBoolean("split_second_ball", value).apply()
+    fun setStretchMode(context: Context, value: String) = prefs(context).edit().putString("stretch_mode", value).apply()
+    fun setCompactStyle(context: Context, value: String) = prefs(context).edit().putString("compact_style", value).apply()
+    fun setIslandTheme(context: Context, value: String) = prefs(context).edit().putString("island_theme", value).apply()
+    fun setGitHubEnabled(context: Context, value: Boolean) = prefs(context).edit().putBoolean("github_enabled", value).apply()
+    fun setGitHubRepo(context: Context, value: String) = prefs(context).edit().putString("github_repo", value.trim()).apply()
+    fun setGitHubToken(context: Context, value: String) = prefs(context).edit().putString("github_token", value.trim()).apply()
+
+    fun isGitHubConfigured(context: Context): Boolean {
+        val c = load(context)
+        return c.githubToken.isNotBlank() && c.githubRepo.contains("/")
+    }
 
     fun resetMotoG35Preset(context: Context) {
         prefs(context).edit()
@@ -63,13 +89,10 @@ object DynamicIslandPrefs {
             .putInt("offset_x_dp", MOTO_G35_X_DP)
             .putInt("pill_height_dp", MOTO_G35_HEIGHT_DP)
             .putInt("collapsed_width_dp", MOTO_G35_WIDTH_DP)
+            .putString("stretch_mode", "center")
             .apply()
     }
 
-    /**
-     * Reads the exact hardware punch-hole bounding rect on Android 11+ (Moto G35 5G Android 14/15)
-     * and snaps the Dynamic Island pill cleanly around the camera lens.
-     */
     fun autoCalibrateFromCutout(context: Context): String {
         val density = context.resources.displayMetrics.density
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -83,7 +106,6 @@ object DynamicIslandPrefs {
                 val xOffsetDp = ((cutoutCenterX - screenW / 2f) / density).roundToInt().coerceIn(-48, 48)
                 val cutoutTopDp = (topRect.top / density).roundToInt()
                 val cutoutHeightDp = (topRect.height() / density).roundToInt()
-                // Wrap camera hole with clean 2dp bezel
                 val targetHeight = (cutoutHeightDp + 4).coerceIn(28, 40)
                 val targetY = (cutoutTopDp - 2).coerceIn(2, 24)
                 prefs(context).edit()

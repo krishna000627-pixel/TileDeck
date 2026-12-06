@@ -137,7 +137,10 @@ object TileCatalog {
         TileSpec(118, "power_btn_lock", "Power Instant Lock", "Secure Settings (ADB)", "Toggles whether pressing the Power key locks the device immediately.", "WriteSecure", "PowerBtnLockTileService", R.drawable.ic_qs_power_btn_lock, false),
         TileSpec(119, "location_toggle", "GPS Location", "Secure Settings (ADB)", "Toggles system Location / GPS directly via Settings.Secure.", "WriteSecure", "LocationToggleTileService", R.drawable.ic_qs_location_toggle, false),
         TileSpec(120, "immersive_nav", "Immersive Mode", "Secure Settings (ADB)", "Cycles system immersive policy (Normal, Full, Hide Status, Hide Nav).", "WriteSecure", "ImmersiveNavTileService", R.drawable.ic_qs_immersive_nav, false),
-        TileSpec(121, "dynamic_island", "Dynamic Island", "Stealth & Direct", "Toggles Moto G35 calibrated 120Hz Dynamic Island around punch-hole camera.", "Accessibility", "DynamicIslandTileService", R.drawable.ic_qs_dynamic_island, true)
+        TileSpec(121, "dynamic_island", "Dynamic Island", "Stealth & Direct", "Toggles Moto G35 calibrated 120Hz Dynamic Island around punch-hole camera.", "Accessibility", "DynamicIslandTileService", R.drawable.ic_qs_dynamic_island, true),
+        TileSpec(122, "edge_lighting", "Edge Lighting", "Essentials Master", "Toggles 120Hz SweepGradient screen-edge glow on incoming notifications.", "Accessibility", "EdgeLightingTileService", R.drawable.ic_qs_edge_lighting, true),
+        TileSpec(123, "clock_seconds", "Clock Seconds", "Essentials Master", "Shows or hides live seconds in the Android status bar clock via Secure Settings.", "WriteSecure", "ClockSecondsTileService", R.drawable.ic_qs_clock_seconds, false),
+        TileSpec(124, "flash_pulse_notif", "Flash Alerts", "Essentials Master", "Blinks rear LED torch twice when new notifications arrive.", "Standard", "FlashPulseNotifTileService", R.drawable.ic_qs_flash_pulse_notif, false)
     )
 
     val categories: List<String> = allTiles.map { it.category }.distinct()

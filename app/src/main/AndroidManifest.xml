@@ -1432,5 +1432,39 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".tiles.EdgeLightingTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_edge_lighting"
+            android:label="Edge Lighting"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.ClockSecondsTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_clock_seconds"
+            android:label="Clock Seconds"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.FlashPulseNotifTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_flash_pulse_notif"
+            android:label="Flash Alerts"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>

@@ -62,11 +62,16 @@ import androidx.compose.ui.unit.sp
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.AppLockFeatures
 import com.krishna.tiledeck.data.TileCatalog
+import com.krishna.tiledeck.island.GitHubMonitor
 import com.krishna.tiledeck.ui.AppLockActivity
+import com.krishna.tiledeck.ui.DynamicIslandStudioScreen
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.data.TileSpec
 import com.krishna.tiledeck.island.DynamicIslandController
 import com.krishna.tiledeck.island.DynamicIslandPrefs
+import com.krishna.tiledeck.essentials.EdgeLightingController
+import com.krishna.tiledeck.essentials.EssentialsEngine
+import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.island.TileDeckNotificationListener
 import com.krishna.tiledeck.tiles.TileActionEngine
 import com.krishna.tiledeck.tiles.TileExecutionResult
@@ -80,6 +85,7 @@ sealed interface PageRoute {
     data object SelfTester : PageRoute
     data object Permissions : PageRoute
     data object DynamicIsland : PageRoute
+    data object Essentials : PageRoute
 }
 
 data class InstalledAppRow(val label: String, val pkg: String, val icon: ImageBitmap?)
@@ -108,6 +114,7 @@ class MainActivity : ComponentActivity() {
             intent?.data?.host == "applock" -> PageRoute.AppLock
             intent?.data?.host == "permissions" -> PageRoute.Permissions
             intent?.data?.host == "island" -> PageRoute.DynamicIsland
+            intent?.data?.host == "essentials" -> PageRoute.Essentials
             intent?.data?.host == "tester" -> PageRoute.SelfTester
             else -> PageRoute.Deck
         }
@@ -178,8 +185,8 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
 
     val nav = listOf(
         Triple("Deck", Icons.Rounded.GridView, PageRoute.Deck),
+        Triple("Island", Icons.Rounded.AutoAwesome, PageRoute.DynamicIsland),
         Triple("Lock", Icons.Rounded.Lock, PageRoute.AppLock),
-        Triple("Tester", Icons.Rounded.BugReport, PageRoute.SelfTester),
         Triple("Perms", Icons.Rounded.Tune, PageRoute.Permissions)
     )
 
@@ -189,7 +196,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
             Surface(color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
                     nav.forEach { (label, icon, r) ->
-                        val sel = (r == PageRoute.Deck && (cur is PageRoute.Deck || cur is PageRoute.Category || cur is PageRoute.TileDetail)) || cur == r
+                        val sel = (r == PageRoute.Deck && (cur is PageRoute.Deck || cur is PageRoute.Category || cur is PageRoute.TileDetail)) || (r == PageRoute.Permissions && (cur is PageRoute.Permissions || cur is PageRoute.SelfTester)) || cur == r
                         NavigationBarItem(
                             selected = sel,
                             onClick = { tab(r) },
@@ -239,8 +246,9 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                 )
                 is PageRoute.AppLock -> AppLockPage(onBack = { pop() })
                 is PageRoute.SelfTester -> SelfTesterPage(onBack = { pop() })
-                is PageRoute.Permissions -> PermissionsPage(onBack = { pop() })
-                is PageRoute.DynamicIsland -> DynamicIslandPage(onBack = { pop() })
+                is PageRoute.Permissions -> PermissionsPage(onBack = { pop() }, onOpenTester = { push(PageRoute.SelfTester) })
+                is PageRoute.DynamicIsland -> DynamicIslandStudioScreen()
+                is PageRoute.Essentials -> DynamicIslandStudioScreen()
             }
         }
     }
@@ -296,7 +304,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v20.0 | 121 TILES + MOTO G35 ISLAND",
+            meta = "v22.0 | 124 TILES + SHIMA+ ISLAND",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -317,7 +325,7 @@ private fun DeckHomePage(
             value = globalQuery,
             onValueChange = { globalQuery = it },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text("Search all 121 tiles...") },
+            placeholder = { Text("Search all 124 tiles...") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
@@ -351,37 +359,27 @@ private fun DeckHomePage(
 
         Spacer(Modifier.height(12.dp))
 
-        // Dynamic Island Studio Callout (Moto G35 5G Calibrated)
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth().clickable { onOpenIsland() }
-        ) {
-            Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Dynamic Island Studio (Shima+ Moto G35)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("120Hz cutout-aligned pill for music, notifications, charging & quick actions.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+        // Quick Essentials System Strip (inline on Deck)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                Triple("0.5x Anim", "Fast UI") { EssentialsEngine.setAnimationScale(context, 0.5f) },
+                Triple("AdGuard", "Private DNS") { EssentialsEngine.setPrivateDnsPreset(context, "hostname", "dns.adguard-dns.com") },
+                Triple("Auto DNS", "Default") { EssentialsEngine.setPrivateDnsPreset(context, "opportunistic", "") }
+            ).forEach { (title, sub, action) ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.weight(1f).clickable {
+                        val ok = action()
+                        Toast.makeText(context, if (ok) "Applied $title" else "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show()
+                    }
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
+                        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(sub, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    }
                 }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            }
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        // Quick Self-Tester Callout
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-            modifier = Modifier.fillMaxWidth().clickable { onOpenTester() }
-        ) {
-            Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Self-Tester & Copy Broken Report", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Run diagnostics on all 121 tiles and copy any failures in 1 tap.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-                }
-                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             }
         }
 
@@ -598,10 +596,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v20.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v22.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v20.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v22.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -617,7 +615,7 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { runAll() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                Text("Test All 121", fontSize = 12.sp)
+                Text("Test All 124", fontSize = 12.sp)
             }
             OutlinedButton(onClick = { copyFailedReport() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                 Text("Copy Broken (${failed.size})", fontSize = 12.sp)
@@ -970,7 +968,7 @@ private fun AppLockPage(onBack: () -> Unit) {
 }
 
 @Composable
-private fun PermissionsPage(onBack: () -> Unit) {
+private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
     val context = LocalContext.current
     var tick by remember { mutableIntStateOf(0) }
     val a11y = remember(tick) { TileDeckAccessibilityService.instance != null }
@@ -993,118 +991,158 @@ private fun PermissionsPage(onBack: () -> Unit) {
         context.checkSelfPermission(Manifest.permission.CHANGE_CONFIGURATION) == PackageManager.PERMISSION_GRANTED
     }
 
+    var expandSecure by remember(writeSecure) { mutableStateOf(!writeSecure) }
+    val ghConfigured = remember(tick) { DynamicIslandPrefs.isGitHubConfigured(context) }
+    var expandGitHub by remember(ghConfigured) { mutableStateOf(!ghConfigured) }
+
+    var repoInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubRepo) }
+    var tokenInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubToken) }
+
     val pkg = context.packageName
     val secureCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"
     val allAdbCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && pm grant $pkg android.permission.DUMP && pm grant $pkg android.permission.CHANGE_CONFIGURATION"
 
     val list = listOf(
-        Triple("Accessibility Service", "App Lock, Instant Lock, Screenshot, Split, Clear Recents", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
+        Triple("Accessibility Service", "Shima+ Island, Edge Glow, App Lock, Instant Lock, Screenshot", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
+        Triple("Notification Access", "Dynamic Island Live Music (Echo/YT/Amazon) & Notification Pop-ups", notifAccess to Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)),
         Triple("Modify System Settings", "Direct Brightness, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg"))),
         Triple("Do Not Disturb Policy", "Sound Profile, Study Mode, Meeting, Exam, Total Silence", dnd to Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
-        Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)),
-        Triple("Notification Access", "Dynamic Island Live Music (Echo/YT/Amazon) & Notification Pop-ups", notifAccess to Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     )
 
-    val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0) + (if (dumpPerm) 1 else 0) + (if (changeConfigPerm) 1 else 0)
-    val totalCount = list.size + 3
+    val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0) + (if (ghConfigured) 1 else 0)
+    val totalCount = list.size + 2
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        PageHeader(title = "Permissions", meta = "$grantedTotal / $totalCount GRANTED (ZERO ROOT, ZERO OVERLAY)", onBack = onBack)
+        PageHeader(title = "Permissions", meta = "$grantedTotal / $totalCount READY (ZERO ROOT, ZERO OVERLAY)", onBack = onBack)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 1. Auto-shrinking Write Secure Settings Card
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (writeSecure) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth()
+                    border = BorderStroke(1.dp, if (writeSecure) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().clickable { expandSecure = !expandSecure }
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Write Secure Settings (ADB / Shizuku)", fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Unlocks all 18 Secure Settings tiles (Grayscale, Private DNS, Anim Speed, Extra Dim, Adaptive Battery, App Freezer, GPS). Persists across reboots.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f))
+                                Text("Write Secure Settings (Shizuku)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (writeSecure) "SECURE: OK | DUMP: ${if (dumpPerm) "OK" else "NO"} | CONFIG: ${if (changeConfigPerm) "OK" else "NO"}"
+                                    else "Unlocks Secure Settings tiles, Status Bar customizer & Private DNS",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (writeSecure) "GRANTED" else "ADB NEEDED",
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = if (writeSecure) MaterialTheme.colorScheme.primary else Color(0xFFF59E0B)
-                            )
+                            if (writeSecure) {
+                                Text("READY", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            } else {
+                                Text("SETUP", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
+                            }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                "SECURE: ${if (writeSecure) "OK" else "NO"}",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (writeSecure) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                            )
-                            Text(
-                                "DUMP: ${if (dumpPerm) "OK" else "NO"}",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (dumpPerm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                            )
-                            Text(
-                                "CONFIG: ${if (changeConfigPerm) "OK" else "NO"}",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (changeConfigPerm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.background,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                secureCmd,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
-                                modifier = Modifier.padding(10.dp)
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("TileDeck ADB", secureCmd))
-                                    Toast.makeText(context, "Copied WRITE_SECURE_SETTINGS command", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                            ) { Text("Copy Secure Cmd", fontSize = 11.5.sp) }
-                            OutlinedButton(
-                                onClick = {
-                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    cm.setPrimaryClip(ClipData.newPlainText("TileDeck All ADB", allAdbCmd))
-                                    Toast.makeText(context, "Copied all 3 ADB grant commands", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                            ) { Text("Copy All 3", fontSize = 11.5.sp) }
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = {
-                                    val i = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    runCatching { context.startActivity(i) }
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) { Text("Dev Options", fontSize = 11.5.sp) }
-                            OutlinedButton(
-                                onClick = { tick++ },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                            ) { Text("Re-check", fontSize = 11.5.sp) }
+                        if (expandSecure) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.background,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(secureCmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(10.dp))
+                            }
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("TileDeck Secure", secureCmd))
+                                        Toast.makeText(context, "Copied pm grant command", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) { Text("Copy Cmd", fontSize = 11.5.sp) }
+                                OutlinedButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("TileDeck All", allAdbCmd))
+                                        Toast.makeText(context, "Copied all 3 pm grant commands", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                ) { Text("Copy All 3", fontSize = 11.5.sp) }
+                                OutlinedButton(
+                                    onClick = { tick++ },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                ) { Text("Check", fontSize = 11.5.sp) }
+                            }
                         }
                     }
                 }
             }
+
+            // 2. Auto-shrinking GitHub Repo Permission / Token Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, if (ghConfigured) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().clickable { expandGitHub = !expandGitHub }
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("GitHub Repo Access", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (ghConfigured) "Monitoring ${DynamicIslandPrefs.load(context).githubRepo} in Dynamic Island"
+                                    else "Connect GitHub PAT & repo for live CI build status in Island",
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            if (ghConfigured) {
+                                Text("READY", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            } else {
+                                Text("CONNECT", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
+                            }
+                        }
+                        if (expandGitHub) {
+                            OutlinedTextField(
+                                value = repoInput,
+                                onValueChange = { repoInput = it },
+                                label = { Text("Repository (owner/repo)", fontSize = 11.5.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = tokenInput,
+                                onValueChange = { tokenInput = it },
+                                label = { Text("GitHub Personal Access Token (ghp_...)", fontSize = 11.5.sp) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        DynamicIslandPrefs.setGitHubRepo(context, repoInput)
+                                        DynamicIslandPrefs.setGitHubToken(context, tokenInput)
+                                        DynamicIslandPrefs.setGitHubEnabled(context, true)
+                                        GitHubMonitor.fetchLatestNow(context)
+                                        tick++
+                                        if (tokenInput.isNotBlank() && repoInput.contains("/")) {
+                                            expandGitHub = false
+                                        }
+                                        Toast.makeText(context, "GitHub Monitor saved & synced", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Save & Connect", fontSize = 11.5.sp) }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Standard Android Permissions
             items(list) { (t, d, pair) ->
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, if (pair.first) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1118,10 +1156,27 @@ private fun PermissionsPage(onBack: () -> Unit) {
                     }
                 }
             }
+
+            // 4. Quiet Self-Tester utility tucked inside Perms (removed from Home)
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenTester() }
+                ) {
+                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Tile Self-Tester (124 Tiles)", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Run silent diagnostics across all Quick Settings tiles", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    }
+                }
+            }
         }
     }
 }
-
 
 @Composable
 private fun Hold3sShadeTile(
@@ -1264,185 +1319,5 @@ private fun Hold3sRemoveButton(label: String, onRemoved: () -> Unit) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun DynamicIslandPage(onBack: () -> Unit) {
-    val context = LocalContext.current
-    var cfg by remember { mutableStateOf(DynamicIslandPrefs.load(context)) }
-    var calibStatus by remember { mutableStateOf("Moto G35 5G: 1080x2400 FHD+ Center Punch-Hole") }
-    val a11yReady = TileDeckAccessibilityService.instance != null
-    val notifReady = TileDeckNotificationListener.isEnabled(context)
-
-    fun refreshAndSync() {
-        cfg = DynamicIslandPrefs.load(context)
-        DynamicIslandController.syncFromPrefs(context)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        PageHeader(
-            title = "Dynamic Island",
-            meta = if (cfg.enabled) "ACTIVE | 120HZ ZERO-OVERLAY ENGINE" else "OFF | CALIBRATED FOR MOTO G35 5G",
-            onBack = onBack
-        )
-
-        // Master Enable Card
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, if (cfg.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Enable Dynamic Island", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        if (a11yReady) "Uses TileDeck Accessibility (zero Draw Over Apps permission needed)."
-                        else "Enable TileDeck Accessibility Service in Permissions tab first.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f)
-                    )
-                }
-                Switch(
-                    checked = cfg.enabled,
-                    onCheckedChange = { on ->
-                        if (on && !a11yReady) {
-                            Toast.makeText(context, "Enable TileDeck Accessibility Service first", Toast.LENGTH_SHORT).show()
-                        }
-                        DynamicIslandPrefs.setEnabled(context, on)
-                        refreshAndSync()
-                    }
-                )
-            }
-        }
-
-        // Moto G35 5G Cutout Calibration Card
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("MOTO G35 5G CUTOUT CALIBRATION", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Text(calibStatus, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            calibStatus = DynamicIslandPrefs.autoCalibrateFromCutout(context)
-                            refreshAndSync()
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                    ) { Text("Auto-Detect Cutout", fontSize = 11.5.sp) }
-                    OutlinedButton(
-                        onClick = {
-                            DynamicIslandPrefs.resetMotoG35Preset(context)
-                            calibStatus = "Reset to Moto G35 5G Preset (Y=8dp, H=32dp, W=128dp)"
-                            refreshAndSync()
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                    ) { Text("Moto G35 Preset", fontSize = 11.5.sp) }
-                }
-
-                // Live Fine-Tune Sliders
-                Text("Vertical Y Offset: ${cfg.offsetYDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Slider(
-                    value = cfg.offsetYDp.toFloat(),
-                    onValueChange = {
-                        DynamicIslandPrefs.setOffsetYDp(context, it.toInt())
-                        refreshAndSync()
-                    },
-                    valueRange = -12f..40f
-                )
-
-                Text("Horizontal X Offset: ${cfg.offsetXDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Slider(
-                    value = cfg.offsetXDp.toFloat(),
-                    onValueChange = {
-                        DynamicIslandPrefs.setOffsetXDp(context, it.toInt())
-                        refreshAndSync()
-                    },
-                    valueRange = -40f..40f
-                )
-
-                Text("Pill Height (Camera Wrap): ${cfg.pillHeightDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Slider(
-                    value = cfg.pillHeightDp.toFloat(),
-                    onValueChange = {
-                        DynamicIslandPrefs.setPillHeightDp(context, it.toInt())
-                        refreshAndSync()
-                    },
-                    valueRange = 24f..44f
-                )
-
-                Text("Compact Pill Width: ${cfg.collapsedWidthDp} dp", fontSize = 12.sp, fontFamily = FontFamily.Monospace)
-                Slider(
-                    value = cfg.collapsedWidthDp.toFloat(),
-                    onValueChange = {
-                        DynamicIslandPrefs.setCollapsedWidthDp(context, it.toInt())
-                        refreshAndSync()
-                    },
-                    valueRange = 96f..184f
-                )
-            }
-        }
-
-        // Live Preview Triggers
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("LIVE MORPH PREVIEW", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { DynamicIslandController.triggerTestEvent(context, "music"); refreshAndSync() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Music", fontSize = 11.5.sp) }
-                    OutlinedButton(onClick = { DynamicIslandController.triggerTestEvent(context, "notif"); refreshAndSync() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Notif", fontSize = 11.5.sp) }
-                    OutlinedButton(onClick = { DynamicIslandController.triggerTestEvent(context, "charge"); refreshAndSync() }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(6.dp)) { Text("Charge", fontSize = 11.5.sp) }
-                }
-            }
-        }
-
-        // Feature Toggles
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("MODULES & BEHAVIOR", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                if (!notifReady) {
-                    Text(
-                        "Grant Notification Access in Permissions tab for live Echo/YT/Amazon Music & Telegram pop-ups.",
-                        fontSize = 11.5.sp,
-                        color = Color(0xFFF59E0B)
-                    )
-                }
-                IslandToggleRow("Live Media Player (Album Art + Controls)", cfg.showMedia) { DynamicIslandPrefs.setShowMedia(context, it); refreshAndSync() }
-                IslandToggleRow("Notification Pop-up Banners", cfg.showNotifications) { DynamicIslandPrefs.setShowNotifications(context, it); refreshAndSync() }
-                IslandToggleRow("Charging & TurboPower HUD", cfg.showCharging) { DynamicIslandPrefs.setShowCharging(context, it); refreshAndSync() }
-                IslandToggleRow("Auto-Hide in Landscape Games / Video", cfg.hideInLandscape) { DynamicIslandPrefs.setHideInLandscape(context, it); refreshAndSync() }
-                IslandToggleRow("Zero-Footprint (Hide Pill When Idle)", cfg.hideWhenIdle) { DynamicIslandPrefs.setHideWhenIdle(context, it); refreshAndSync() }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IslandToggleRow(label: String, checked: Boolean, onChanged: (Boolean) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChanged)
     }
 }

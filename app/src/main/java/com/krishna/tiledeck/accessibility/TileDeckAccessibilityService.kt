@@ -12,6 +12,8 @@ import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.krishna.tiledeck.data.TilePrefs
+import com.krishna.tiledeck.essentials.EdgeLightingController
+import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.island.DynamicIslandController
 import com.krishna.tiledeck.ui.AppLockActivity
 
@@ -59,6 +61,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
             receiverRegistered = true
         }
         DynamicIslandController.attach(this)
+        EdgeLightingController.attach(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -72,6 +75,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg != packageName && pkg !in transientSystemPackages) {
                 lastForegroundPackage = pkg
+                EssentialsEngine.onForegroundAppChanged(applicationContext, pkg)
             }
             if (!TilePrefs.isAppLockArmed(applicationContext)) return
 
@@ -128,6 +132,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         cancelRelockTimer()
         DynamicIslandController.detach()
+        EdgeLightingController.detach()
         if (receiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
             receiverRegistered = false
