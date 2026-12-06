@@ -18,6 +18,7 @@ import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.island.DynamicIslandController
 import com.krishna.tiledeck.island.DynamicIslandPrefs
 import com.krishna.tiledeck.island.GitHubMonitor
+import com.krishna.tiledeck.speed.SpeedMeterController
 import com.krishna.tiledeck.ui.AppLockActivity
 
 class TileDeckAccessibilityService : AccessibilityService() {
@@ -74,6 +75,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
         }
         DynamicIslandController.attach(this)
         EdgeLightingController.attach(this)
+        SpeedMeterController.attach(this)
         handler.removeCallbacks(githubPollRunnable)
         handler.postDelayed(githubPollRunnable, 20_000L)
     }
@@ -81,6 +83,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         DynamicIslandController.onConfigurationChanged(newConfig)
+        SpeedMeterController.onConfigurationChanged(newConfig)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -144,6 +147,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
         handler.removeCallbacks(githubPollRunnable)
         DynamicIslandController.detach()
         EdgeLightingController.detach()
+        SpeedMeterController.detach()
         if (receiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
             receiverRegistered = false

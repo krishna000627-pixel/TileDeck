@@ -65,6 +65,7 @@ import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.island.GitHubMonitor
 import com.krishna.tiledeck.ui.AppLockActivity
 import com.krishna.tiledeck.ui.DynamicIslandStudioScreen
+import com.krishna.tiledeck.ui.SpeedMeterScreen
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.data.TileSpec
 import com.krishna.tiledeck.island.DynamicIslandController
@@ -89,6 +90,7 @@ sealed interface PageRoute {
     data object Permissions : PageRoute
     data object DynamicIsland : PageRoute
     data object Essentials : PageRoute
+    data object SpeedMeter : PageRoute
 }
 
 data class InstalledAppRow(val label: String, val pkg: String, val icon: ImageBitmap?)
@@ -119,6 +121,7 @@ class MainActivity : ComponentActivity() {
             intent?.data?.host == "island" -> PageRoute.DynamicIsland
             intent?.data?.host == "essentials" -> PageRoute.Essentials
             intent?.data?.host == "tester" -> PageRoute.SelfTester
+            intent?.data?.host == "speed" -> PageRoute.SpeedMeter
             else -> PageRoute.Deck
         }
 
@@ -199,7 +202,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
             Surface(color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
                     nav.forEach { (label, icon, r) ->
-                        val sel = (r == PageRoute.Deck && (cur is PageRoute.Deck || cur is PageRoute.Category || cur is PageRoute.TileDetail)) || (r == PageRoute.Permissions && (cur is PageRoute.Permissions || cur is PageRoute.SelfTester)) || cur == r
+                        val sel = (r == PageRoute.Deck && (cur is PageRoute.Deck || cur is PageRoute.Category || cur is PageRoute.TileDetail || cur is PageRoute.SpeedMeter)) || (r == PageRoute.Permissions && (cur is PageRoute.Permissions || cur is PageRoute.SelfTester)) || cur == r
                         NavigationBarItem(
                             selected = sel,
                             onClick = { tab(r) },
@@ -232,6 +235,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                     onOpenTile = { push(PageRoute.TileDetail(it)) },
                     onOpenTester = { tab(PageRoute.SelfTester) },
                     onOpenIsland = { push(PageRoute.DynamicIsland) },
+                    onOpenSpeed = { push(PageRoute.SpeedMeter) },
                     onQuickRun = { TileActionEngine.execute(context, it); tick++ },
                     onRemoveFromShade = { spec ->
                         TilePrefs.setTileEnabledInPanel(context, spec, false)
@@ -252,6 +256,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                 is PageRoute.Permissions -> PermissionsPage(onBack = { pop() }, onOpenTester = { push(PageRoute.SelfTester) })
                 is PageRoute.DynamicIsland -> DynamicIslandStudioScreen()
                 is PageRoute.Essentials -> DynamicIslandStudioScreen()
+                is PageRoute.SpeedMeter -> SpeedMeterScreen(onBack = { pop() })
             }
         }
     }
@@ -296,6 +301,7 @@ private fun DeckHomePage(
     onOpenTile: (String) -> Unit,
     onOpenTester: () -> Unit,
     onOpenIsland: () -> Unit,
+    onOpenSpeed: () -> Unit,
     onQuickRun: (String) -> Unit,
     onRemoveFromShade: (TileSpec) -> Unit
 ) {
@@ -307,7 +313,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v23.0 | 124 TILES + SHIMA+ ISLAND",
+            meta = "v25.0 | 125 TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -328,7 +334,7 @@ private fun DeckHomePage(
             value = globalQuery,
             onValueChange = { globalQuery = it },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text("Search all 124 tiles...") },
+            placeholder = { Text("Search all 125 tiles...") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
@@ -363,11 +369,11 @@ private fun DeckHomePage(
         Spacer(Modifier.height(12.dp))
 
         // Quick Essentials System Strip (inline on Deck)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(
-                Triple("0.5x Anim", "Fast UI") { EssentialsEngine.setAnimationScale(context, 0.5f) },
-                Triple("AdGuard", "Private DNS") { EssentialsEngine.setPrivateDnsPreset(context, "hostname", "dns.adguard-dns.com") },
-                Triple("Auto DNS", "Default") { EssentialsEngine.setPrivateDnsPreset(context, "opportunistic", "") }
+                Triple("0.5x", "Anim") { EssentialsEngine.setAnimationScale(context, 0.5f) },
+                Triple("AdGuard", "DNS") { EssentialsEngine.setPrivateDnsPreset(context, "hostname", "dns.adguard-dns.com") },
+                Triple("Auto", "DNS") { EssentialsEngine.setPrivateDnsPreset(context, "opportunistic", "") }
             ).forEach { (title, sub, action) ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -375,13 +381,24 @@ private fun DeckHomePage(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.weight(1f).clickable {
                         val ok = action()
-                        Toast.makeText(context, if (ok) "Applied $title" else "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, if (ok) "Applied $title $sub" else "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show()
                     }
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)) {
-                        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(sub, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                    Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
+                        Text(title, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        Text(sub, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                     }
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                modifier = Modifier.weight(1.1f).clickable { onOpenSpeed() }
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
+                    Text("Speed", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text("KB/s Live", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 }
             }
         }
@@ -608,10 +625,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v23.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v25.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v23.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v25.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -627,7 +644,7 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { runAll() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                Text("Test All 124", fontSize = 12.sp)
+                Text("Test All 125", fontSize = 12.sp)
             }
             OutlinedButton(onClick = { copyFailedReport() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                 Text("Copy Broken (${failed.size})", fontSize = 12.sp)
@@ -1192,7 +1209,7 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
                 ) {
                     Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Tile Self-Tester (124 Tiles)", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Tile Self-Tester (125 Tiles)", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                             Text("Run silent diagnostics across all Quick Settings tiles", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                         }
                         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))

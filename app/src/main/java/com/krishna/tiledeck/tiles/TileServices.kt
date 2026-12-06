@@ -125,3 +125,5 @@ class DynamicIslandTileService : BaseDeckTileService("dynamic_island")
 class EdgeLightingTileService : BaseDeckTileService("edge_lighting")
 class ClockSecondsTileService : BaseDeckTileService("clock_seconds")
 class FlashPulseNotifTileService : BaseDeckTileService("flash_pulse_notif")
+
+class NetSpeedMeterTileService : BaseDeckTileService("net_speed_meter")

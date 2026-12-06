@@ -1264,7 +1264,7 @@ object DynamicIslandController {
             TileActionEngine.execute(svc, "app_lock_toggle", false)
             renderExpandedContent(svc, IslandSlot.QUICK)
         }
-        154
+        return 154
     }
 
     private fun collapseToCompact(svc: TileDeckAccessibilityService, keepTestAlive: Boolean = false) {

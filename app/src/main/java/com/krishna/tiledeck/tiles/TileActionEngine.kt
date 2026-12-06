@@ -36,6 +36,8 @@ import com.krishna.tiledeck.island.DynamicIslandController
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
+import com.krishna.tiledeck.speed.SpeedMeterController
+import com.krishna.tiledeck.speed.SpeedMeterPrefs
 import com.krishna.tiledeck.island.DynamicIslandPrefs
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -202,6 +204,7 @@ object TileActionEngine {
                 "edge_lighting" -> toggleEdgeLightingTile(context, dryRunTest)
                 "clock_seconds" -> toggleClockSecondsTile(context, dryRunTest)
                 "flash_pulse_notif" -> toggleFlashPulseTile(context, dryRunTest)
+            "net_speed_meter" -> toggleNetSpeedTile(context, dryRunTest)
                 else -> TileExecutionResult(!cur, if (!cur) "Active" else "Off")
             }
         }.getOrElse { e ->
@@ -833,5 +836,14 @@ object TileActionEngine {
             if (next) EssentialsEngine.triggerFlashPulse(context, forcePreview = true)
         }
         return TileExecutionResult(next, if (next) "Flash ON" else "Off", true, "OK")
+    }
+
+    private fun toggleNetSpeedTile(context: Context, dryRun: Boolean): TileExecutionResult {
+        val next = !SpeedMeterPrefs.load(context).enabled
+        if (!dryRun) {
+            SpeedMeterPrefs.setEnabled(context, next)
+            SpeedMeterController.syncFromPrefs(context)
+        }
+        return TileExecutionResult(next, if (next) "Speed ON" else "Off", true, "OK")
     }
 }

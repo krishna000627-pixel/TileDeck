@@ -1466,5 +1466,17 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".tiles.NetSpeedMeterTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_net_speed"
+            android:label="Net Speed Meter"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
     </application>
 </manifest>
