@@ -141,7 +141,7 @@ object TileCatalog {
         TileSpec(122, "edge_lighting", "Edge Lighting", "Essentials Master", "Toggles 120Hz SweepGradient screen-edge glow on incoming notifications.", "Accessibility", "EdgeLightingTileService", R.drawable.ic_qs_edge_lighting, true),
         TileSpec(123, "clock_seconds", "Clock Seconds", "Essentials Master", "Shows or hides live seconds in the Android status bar clock via Secure Settings.", "WriteSecure", "ClockSecondsTileService", R.drawable.ic_qs_clock_seconds, false),
         TileSpec(124, "flash_pulse_notif", "Flash Alerts", "Essentials Master", "Blinks rear LED torch twice when new notifications arrive.", "Standard", "FlashPulseNotifTileService", R.drawable.ic_qs_flash_pulse_notif, false),
-        TileSpec(125, "net_speed_meter", "Net Speed Meter", "Essentials Master", "Pins a high-priority live KB/s and MB/s internet speed icon at the front of the Status Bar.", "Standard", "NetSpeedMeterTileService", R.drawable.ic_qs_net_speed, true)
+        TileSpec(125, "net_speed_meter", "Net Speed Meter", "Essentials Master", "Displays crisp native KB/s and MB/s internet speed text directly in the Status Bar with zero notification.", "Standard", "NetSpeedMeterTileService", R.drawable.ic_qs_net_speed, true)
     )
 
     val categories: List<String> = allTiles.map { it.category }.distinct()

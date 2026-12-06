@@ -1,10 +1,5 @@
 package com.krishna.tiledeck.ui
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -36,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.speed.SpeedMeterController
 import com.krishna.tiledeck.speed.SpeedMeterPrefs
 import kotlinx.coroutines.delay
@@ -56,11 +52,7 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val notifPermOk = remember(resumeTick) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        } else true
-    }
+    val a11yReady = remember(resumeTick) { TileDeckAccessibilityService.instance != null }
 
     LaunchedEffect(cfg.enabled) {
         while (true) {
@@ -103,17 +95,17 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Net Speed Meter", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("PRIORITY STATUS BAR SPEED ICON", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
+                    Text("NATIVE STATUS BAR TEXT (ZERO NOTIFICATION)", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
                 }
             }
             Switch(
                 checked = cfg.enabled,
                 onCheckedChange = { on ->
+                    if (on && !a11yReady) {
+                        Toast.makeText(context, "Enable TileDeck Accessibility in Perms tab", Toast.LENGTH_SHORT).show()
+                    }
                     SpeedMeterPrefs.setEnabled(context, on)
                     sync()
-                    if (on && !notifPermOk) {
-                        Toast.makeText(context, "Allow Notifications below to show Speed Icon in Status Bar", Toast.LENGTH_SHORT).show()
-                    }
                 }
             )
         }
@@ -205,7 +197,7 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
             }
         }
 
-        // Status Bar Priority Settings Card
+        // Native Status Bar Placement & Style Card
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -213,33 +205,47 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("STATUS BAR PRIORITY & BEHAVIOR", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
-                if (!notifPermOk) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Allow Notifications so the live KB/s icon renders in Status Bar.", fontSize = 11.5.sp, color = Color(0xFFF59E0B), modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            runCatching { context.startActivity(i) }
-                        }) { Text("Allow", fontSize = 11.5.sp) }
+                Text("STATUS BAR SLOT (MOTO G35 5G)", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                if (!a11yReady) {
+                    Text("Enable TileDeck Accessibility in Perms tab for native status bar text.", fontSize = 11.5.sp, color = Color(0xFFF59E0B))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("right_native" to "Right (Native)", "left_clock" to "By Clock", "below_clock" to "Below Bar").forEach { (id, lbl) ->
+                        val sel = cfg.slotPreset == id
+                        OutlinedButton(
+                            onClick = { SpeedMeterPrefs.applySlotPreset(context, id); sync() },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, if (sel) accent else MaterialTheme.colorScheme.outline),
+                            contentPadding = PaddingValues(6.dp)
+                        ) { Text(lbl, fontSize = 10.5.sp, color = if (sel) accent else MaterialTheme.colorScheme.onSurface) }
                     }
                 }
-                SpeedSwitchRow("Pin to Front of Status Bar (High Priority, Silent)", cfg.highPriorityStatusBar) {
-                    SpeedMeterPrefs.setHighPriorityStatusBar(context, it); sync()
-                }
-                SpeedSwitchRow("Show Live Speed on Lock Screen", cfg.showOnLockScreen) {
-                    SpeedMeterPrefs.setShowOnLockScreen(context, it); sync()
-                }
-                SpeedSwitchRow("Show Download + Upload in Shade", cfg.showUpDown) {
-                    SpeedMeterPrefs.setShowUpDown(context, it); sync()
-                }
-                SpeedSwitchRow("Hide Status Bar Icon at 0 KB/s", cfg.hideWhenZero) {
-                    SpeedMeterPrefs.setHideWhenZero(context, it); sync()
+
+                Text("TYPOGRAPHY STYLE", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("stacked" to "Stacked", "single" to "Single Line", "dual" to "Down / Up").forEach { (id, lbl) ->
+                        val sel = cfg.displayStyle == id
+                        OutlinedButton(
+                            onClick = { SpeedMeterPrefs.setDisplayStyle(context, id); sync() },
+                            modifier = Modifier.weight(1f),
+                            border = BorderStroke(1.dp, if (sel) accent else MaterialTheme.colorScheme.outline),
+                            contentPadding = PaddingValues(6.dp)
+                        ) { Text(lbl, fontSize = 10.5.sp, color = if (sel) accent else MaterialTheme.colorScheme.onSurface) }
+                    }
                 }
 
-                Text("REFRESH INTERVAL", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                Text("X Offset: ${cfg.offsetXDp} dp  |  Y Offset: ${cfg.offsetYDp} dp  |  Size: ${cfg.textSizeSp} sp", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
+                Slider(value = cfg.offsetXDp.toFloat(), onValueChange = { SpeedMeterPrefs.setOffsetXDp(context, it.toInt()); sync() }, valueRange = 0f..200f)
+                Slider(value = cfg.offsetYDp.toFloat(), onValueChange = { SpeedMeterPrefs.setOffsetYDp(context, it.toInt()); sync() }, valueRange = 0f..56f)
+                Slider(value = cfg.textSizeSp.toFloat(), onValueChange = { SpeedMeterPrefs.setTextSizeSp(context, it.toInt()); sync() }, valueRange = 8f..15f)
+
+                SpeedSwitchRow("Hide When Speed is 0 KB/s", cfg.hideWhenZero) {
+                    SpeedMeterPrefs.setHideWhenZero(context, it); sync()
+                }
+                SpeedSwitchRow("Auto-Hide in Landscape Games", cfg.hideInLandscape) {
+                    SpeedMeterPrefs.setHideInLandscape(context, it); sync()
+                }
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(1000L to "1s Fast", 2000L to "2s Battery").forEach { (ms, lbl) ->
                         val sel = cfg.intervalMs == ms

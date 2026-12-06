@@ -316,7 +316,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v26.0 | 125 TILES + SPEED METER",
+            meta = "v27.0 | 125 TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -368,7 +368,7 @@ private fun DeckHomePage(
                         )
                         Text(
                             if (speedOn) "D ${SpeedMeterController.formatCompactSpeed(speedSnap.downBps)}  |  U ${SpeedMeterController.formatCompactSpeed(speedSnap.upBps)}  |  ${SpeedMeterController.formatBytes(speedSnap.todayRxBytes + speedSnap.todayTxBytes)}"
-                            else "Pinned priority KB/s icon in Status Bar (tap for graph)",
+                            else "Native Status Bar speed text, zero notification (tap for graph)",
                             fontSize = 10.5.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
                             maxLines = 1,
@@ -683,10 +683,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v26.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v27.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v26.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v27.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
