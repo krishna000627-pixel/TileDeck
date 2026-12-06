@@ -6,10 +6,13 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.Build
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -33,6 +36,8 @@ data class IslandNotifState(
     val title: String,
     val text: String,
     val contentIntent: PendingIntent?,
+    val senderIcon: Bitmap? = null,
+    val accentColor: Int = 0,
     val timestampMs: Long = System.currentTimeMillis()
 )
 
@@ -40,6 +45,8 @@ class TileDeckNotificationListener : NotificationListenerService() {
 
     private var sessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
+    private var lastNotifSig: String = ""
+    private var lastNotifAtMs: Long = 0L
 
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publishMediaState()
@@ -138,20 +145,56 @@ class TileDeckNotificationListener : NotificationListenerService() {
         if (sbn.isOngoing || (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
 
         val extras = notif.extras ?: return
+        // Skip silent download progress spam
+        if (extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0) return
+
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
-        if (title.isBlank() && text.isBlank()) return
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()?.trim().orEmpty()
+        val shortText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim().orEmpty()
+        val body = when {
+            bigText.isNotBlank() -> bigText
+            shortText.isNotBlank() -> shortText
+            subText.isNotBlank() -> subText
+            else -> ""
+        }
+        if (title.isBlank() && body.isBlank()) return
+
+        // Deduplicate rapid re-posts of the exact same notification within 800ms
+        val sig = "$pkg|$title|$body"
+        val now = System.currentTimeMillis()
+        if (sig == lastNotifSig && (now - lastNotifAtMs) < 800L) return
+        lastNotifSig = sig
+        lastNotifAtMs = now
+
+        val senderBmp = extractLargeIconBitmap(notif)
+        val appName = resolveAppName(pkg)
 
         val item = IslandNotifState(
             packageName = pkg,
-            appLabel = resolveAppName(pkg),
-            title = title.ifBlank { resolveAppName(pkg) },
-            text = text.ifBlank { "New notification" },
-            contentIntent = notif.contentIntent
+            appLabel = appName,
+            title = title.ifBlank { appName },
+            text = body.ifBlank { "New message" },
+            contentIntent = notif.contentIntent,
+            senderIcon = senderBmp,
+            accentColor = notif.color
         )
         DynamicIslandController.onNotificationPosted(item)
         EdgeLightingController.triggerPulse(applicationContext, forcePreview = false)
         EssentialsEngine.triggerFlashPulse(applicationContext, forcePreview = false)
+    }
+
+    private fun extractLargeIconBitmap(notif: Notification): Bitmap? {
+        return runCatching {
+            val icon: Icon? = notif.getLargeIcon()
+            val d = icon?.loadDrawable(this) ?: return null
+            val size = 96
+            val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            d.setBounds(0, 0, size, size)
+            d.draw(canvas)
+            bmp
+        }.getOrNull()
     }
 
     private fun resolveAppName(pkg: String): String {

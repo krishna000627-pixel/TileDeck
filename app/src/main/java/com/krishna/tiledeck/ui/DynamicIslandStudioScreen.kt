@@ -149,7 +149,7 @@ fun DynamicIslandStudioScreen() {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = Color.Black,
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+                    border = if (cfg.showBorder) BorderStroke(1.dp, accent.copy(alpha = 0.5f)) else null,
                     modifier = Modifier.width(156.dp).height(34.dp)
                 ) {
                     Row(
@@ -181,7 +181,7 @@ fun DynamicIslandStudioScreen() {
                     Surface(
                         shape = CircleShape,
                         color = Color.Black,
-                        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+                        border = if (cfg.showBorder) BorderStroke(1.dp, accent.copy(alpha = 0.55f)) else null,
                         modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -311,6 +311,9 @@ fun DynamicIslandStudioScreen() {
                     IslandSubPage.SHAPE -> {
                         StudioCard(glassSurface, hairline) {
                             Text("SECOND BALL / TEARDROP SPLIT", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                            StudioSwitch("Hide Pill Boundary Border (Seamless)", !cfg.showBorder) {
+                                DynamicIslandPrefs.setShowBorder(context, !it); syncIsland()
+                            }
                             StudioSwitch("Detached Second Ball Bubble", cfg.splitSecondBall) {
                                 DynamicIslandPrefs.setSplitSecondBall(context, it); syncIsland()
                             }

@@ -50,7 +50,7 @@ object DynamicIslandController {
     private enum class IslandSlot { MEDIA, NOTIF, CHARGE, GITHUB, SHIELD, QUICK }
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val fluidInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
+    private val fluidInterpolator = PathInterpolator(0.20f, 1.04f, 0.30f, 1.0f)
     private val sansMedium: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     private val sansRegular: Typeface by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
 
@@ -78,6 +78,7 @@ object DynamicIslandController {
 
     // Banner views (26dp camera-safe top clearance)
     private var bannerContainer: LinearLayout? = null
+    private var bannerHeaderApp: TextView? = null
     private var bannerIcon: ImageView? = null
     private var bannerTitle: TextView? = null
     private var bannerSub: TextView? = null
@@ -414,13 +415,13 @@ object DynamicIslandController {
             currentXPx = lp.x
             currentRadiusPx = lp.height / 2f
             pillBg?.setColor(bgCol)
-            pillBg?.setStroke(dp(svc, 1), strokeCol)
+            pillBg?.setStroke(if (cfg.showBorder) dp(svc, 1) else 0, if (cfg.showBorder) strokeCol else Color.TRANSPARENT)
             pillBg?.cornerRadius = currentRadiusPx
             runCatching { wm.addView(rootFrame, lp) }
         } else {
             val lp = layoutParams ?: return
             pillBg?.setColor(bgCol)
-            pillBg?.setStroke(dp(svc, 1), strokeCol)
+            pillBg?.setStroke(if (cfg.showBorder) dp(svc, 1) else 0, if (cfg.showBorder) strokeCol else Color.TRANSPARENT)
             lp.y = dp(svc, cfg.offsetYDp)
             if (currentMode == IslandMode.COMPACT) {
                 lp.x = dp(svc, cfg.offsetXDp)
@@ -442,6 +443,7 @@ object DynamicIslandController {
         ensureSecondBallView(svc, cfg, bgCol, strokeCol)
 
         val shouldHide = (cfg.hideInLandscape && isLandscape) || (cfg.hideWhenIdle && !hasContinuousOrActiveContent(svc))
+        rootFrame?.alpha = if (shouldHide) 0f else 1f
         rootFrame?.visibility = if (shouldHide) View.GONE else View.VISIBLE
         if (currentMode == IslandMode.COMPACT) {
             renderCompactAndSecondBall(svc)
@@ -458,7 +460,7 @@ object DynamicIslandController {
             val bg = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(bgCol)
-                setStroke(dp(svc, 1), strokeCol)
+                setStroke(if (cfg.showBorder) dp(svc, 1) else 0, if (cfg.showBorder) strokeCol else Color.TRANSPARENT)
             }
             secondBallBg = bg
             val icon = ImageView(svc).apply {
@@ -503,7 +505,7 @@ object DynamicIslandController {
         } else {
             val lp = secondBallParams ?: return
             secondBallBg?.setColor(bgCol)
-            secondBallBg?.setStroke(dp(svc, 1), strokeCol)
+            secondBallBg?.setStroke(if (cfg.showBorder) dp(svc, 1) else 0, if (cfg.showBorder) strokeCol else Color.TRANSPARENT)
             lp.width = ballSize
             lp.height = ballSize
             lp.x = ballX
@@ -625,7 +627,7 @@ object DynamicIslandController {
         val bg = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(Color.BLACK)
-            setStroke(dp(svc, 1), Color.parseColor("#FF1F2735"))
+            setStroke(0, Color.TRANSPARENT)
             cornerRadius = dp(svc, 16).toFloat()
         }
         pillBg = bg
@@ -716,21 +718,43 @@ object DynamicIslandController {
         compactRightIcon = rightIcon
         compactRightText = rightTxt
 
-        // 2. BANNER VIEW (26dp camera-safe top bezel)
+        // 2. BANNER VIEW (Flagship Shima+ Camera-Flank Header + 2-Line Readable Body)
         val bWrap = LinearLayout(svc).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(svc, 16), dp(svc, 26), dp(svc, 16), dp(svc, 12))
+            setPadding(dp(svc, 16), dp(svc, 8), dp(svc, 16), dp(svc, 12))
             visibility = View.GONE
         }
+        val bFlankRow = LinearLayout(svc).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bHeaderApp = TextView(svc).apply {
+            setTextColor(Color.parseColor("#FF34D399"))
+            textSize = 10f
+            typeface = sansMedium
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val bBadge = TextView(svc).apply {
+            setTextColor(Color.parseColor("#FF94A3B8"))
+            textSize = 10.5f
+            typeface = sansMedium
+            gravity = Gravity.END
+        }
+        bFlankRow.addView(bHeaderApp, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        bFlankRow.addView(View(svc), LinearLayout.LayoutParams(dp(svc, 46), dp(svc, 20))) // Moto G35 camera cutout gap
+        bFlankRow.addView(bBadge, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
         val bTopRow = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(svc, 6), 0, 0)
         }
         val bIcon = ImageView(svc).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
                 setColor(Color.parseColor("#FF111827"))
+                cornerRadius = dp(svc, 12).toFloat()
             }
             clipToOutline = true
         }
@@ -740,29 +764,27 @@ object DynamicIslandController {
         }
         val bTitle = TextView(svc).apply {
             setTextColor(Color.WHITE)
-            textSize = 13.5f
+            textSize = 14f
             typeface = sansMedium
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         val bSub = TextView(svc).apply {
-            setTextColor(Color.parseColor("#FF94A3B8"))
-            textSize = 11.5f
+            setTextColor(Color.parseColor("#FFCBD5E1"))
+            textSize = 12f
             typeface = sansRegular
-            maxLines = 1
+            maxLines = 2
+            setLineSpacing(0f, 1.08f)
             ellipsize = TextUtils.TruncateAt.END
         }
         bTextCol.addView(bTitle)
         bTextCol.addView(bSub)
-        val bBadge = TextView(svc).apply {
-            setTextColor(Color.parseColor("#FF34D399"))
-            textSize = 12f
-            typeface = sansMedium
-            gravity = Gravity.END
+        val bClose = makeCircleIconBtn(svc, R.drawable.ic_island_close, 26, "#FF18202C", "#FF94A3B8") {
+            collapseToCompact(svc, keepTestAlive = false)
         }
-        bTopRow.addView(bIcon, LinearLayout.LayoutParams(dp(svc, 34), dp(svc, 34)))
+        bTopRow.addView(bIcon, LinearLayout.LayoutParams(dp(svc, 40), dp(svc, 40)))
         bTopRow.addView(bTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        bTopRow.addView(bBadge)
+        bTopRow.addView(bClose)
 
         val bTrack = FrameLayout(svc).apply {
             background = GradientDrawable().apply {
@@ -778,10 +800,12 @@ object DynamicIslandController {
             }
         }
         bTrack.addView(bFill, FrameLayout.LayoutParams(dp(svc, 120), dp(svc, 4)))
+        bWrap.addView(bFlankRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         bWrap.addView(bTopRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        bWrap.addView(bTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(svc, 4)).apply { topMargin = dp(svc, 10) })
+        bWrap.addView(bTrack, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(svc, 4)).apply { topMargin = dp(svc, 8) })
 
         bannerContainer = bWrap
+        bannerHeaderApp = bHeaderApp
         bannerIcon = bIcon
         bannerTitle = bTitle
         bannerSub = bSub
@@ -916,36 +940,65 @@ object DynamicIslandController {
         rootFrame = frame
     }
 
+    private fun revealBannerSmoothly() {
+        rootFrame?.animate()?.cancel()
+        rootFrame?.alpha = 1f
+        rootFrame?.visibility = View.VISIBLE
+        bannerContainer?.animate()?.cancel()
+        bannerContainer?.alpha = 0f
+        bannerContainer?.visibility = View.VISIBLE
+        bannerContainer?.animate()?.alpha(1f)?.setDuration(140L)?.setStartDelay(30L)?.start()
+    }
+
     private fun showNotifBanner(svc: TileDeckAccessibilityService, notif: IslandNotifState, isPreview: Boolean) {
         val cfg = DynamicIslandPrefs.load(svc)
+        val (_, _, accentCol) = themeColors(cfg.islandTheme)
         currentMode = IslandMode.BANNER_NOTIF
         secondBallFrame?.visibility = View.GONE
-        rootFrame?.visibility = View.VISIBLE
         compactRow?.visibility = View.GONE
         expandedCol?.visibility = View.GONE
         compactLeftEq?.setActive(false); compactRightEq?.setActive(false); expTopEq?.setActive(false)
 
-        bannerContainer?.visibility = View.VISIBLE
         bannerProgressTrack?.visibility = View.GONE
-        bannerTitle?.text = notif.title
-        bannerSub?.text = notif.text
-        bannerBadge?.text = if (isPreview) "TEST" else notif.appLabel
+        bannerHeaderApp?.text = notif.appLabel.uppercase(Locale.US)
+        bannerHeaderApp?.setTextColor(if (notif.accentColor != 0) notif.accentColor else accentCol)
+        bannerBadge?.text = if (isPreview) "PREVIEW" else "now"
         bannerBadge?.textSize = 10.5f
-        bannerBadge?.setTextColor(Color.parseColor("#FF60A5FA"))
+        bannerBadge?.setTextColor(Color.parseColor("#FF94A3B8"))
+        bannerTitle?.text = notif.title
+        bannerSub?.maxLines = 2
+        bannerSub?.text = notif.text
 
-        val appDrawable = if (isPreview) null else runCatching { svc.packageManager.getApplicationIcon(notif.packageName) }.getOrNull()
-        if (appDrawable != null) {
-            bannerIcon?.clearColorFilter()
-            bannerIcon?.setPadding(0, 0, 0, 0)
-            bannerIcon?.setImageDrawable(appDrawable)
-        } else {
-            bannerIcon?.setImageResource(R.drawable.ic_island_bell)
-            bannerIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
-            val p = dp(svc, 8)
-            bannerIcon?.setPadding(p, p, p, p)
+        when {
+            notif.senderIcon != null -> {
+                bannerIcon?.clearColorFilter()
+                bannerIcon?.setPadding(0, 0, 0, 0)
+                bannerIcon?.setImageBitmap(notif.senderIcon)
+            }
+            !isPreview -> {
+                val appDrawable = runCatching { svc.packageManager.getApplicationIcon(notif.packageName) }.getOrNull()
+                if (appDrawable != null) {
+                    bannerIcon?.clearColorFilter()
+                    bannerIcon?.setPadding(0, 0, 0, 0)
+                    bannerIcon?.setImageDrawable(appDrawable)
+                } else {
+                    bannerIcon?.setImageResource(R.drawable.ic_island_bell)
+                    bannerIcon?.setColorFilter(accentCol)
+                    val p = dp(svc, 9)
+                    bannerIcon?.setPadding(p, p, p, p)
+                }
+            }
+            else -> {
+                bannerIcon?.setImageResource(R.drawable.ic_island_bell)
+                bannerIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
+                val p = dp(svc, 9)
+                bannerIcon?.setPadding(p, p, p, p)
+            }
         }
 
-        animateMorph(svc, dp(svc, 326), dp(svc, 80), dp(svc, 28).toFloat(), expanded = true)
+        revealBannerSmoothly()
+        val hDp = if (notif.text.length > 34) 108 else 96
+        animateMorph(svc, dp(svc, 334), dp(svc, hDp), dp(svc, 30).toFloat(), expanded = true)
         scheduleAutoCollapse(svc, cfg.autoHideSec * 1000L)
     }
 
@@ -961,7 +1014,10 @@ object DynamicIslandController {
         val pct = if (isPreview) testChargePct else batteryPct
         val ma = if (isPreview) testChargeMa else batteryMa
 
-        bannerContainer?.visibility = View.VISIBLE
+        bannerHeaderApp?.text = "BATTERY"
+        bannerHeaderApp?.setTextColor(Color.parseColor("#FF34D399"))
+        bannerSub?.maxLines = 1
+        revealBannerSmoothly()
         bannerIcon?.setImageResource(R.drawable.ic_island_bolt)
         bannerIcon?.setColorFilter(if (connected) Color.parseColor("#FF34D399") else Color.parseColor("#FFF59E0B"))
         val p = dp(svc, 8)
@@ -980,7 +1036,7 @@ object DynamicIslandController {
         bannerProgressFill?.layoutParams = FrameLayout.LayoutParams(fillW, dp(svc, 4))
         bannerProgressFill?.requestLayout()
 
-        animateMorph(svc, dp(svc, 326), dp(svc, 92), dp(svc, 28).toFloat(), expanded = true)
+        animateMorph(svc, dp(svc, 334), dp(svc, 102), dp(svc, 30).toFloat(), expanded = true)
         scheduleAutoCollapse(svc, cfg.autoHideSec * 1000L)
     }
 
@@ -999,7 +1055,10 @@ object DynamicIslandController {
             "in_progress" -> "#FF38BDF8"
             else -> "#FF94A3B8"
         }
-        bannerContainer?.visibility = View.VISIBLE
+        bannerHeaderApp?.text = "GITHUB CI"
+        bannerHeaderApp?.setTextColor(Color.parseColor(colHex))
+        bannerSub?.maxLines = 2
+        revealBannerSmoothly()
         bannerProgressTrack?.visibility = View.GONE
         bannerIcon?.setImageResource(R.drawable.ic_island_github)
         bannerIcon?.setColorFilter(Color.parseColor(colHex))
@@ -1011,7 +1070,7 @@ object DynamicIslandController {
         bannerBadge?.textSize = 11f
         bannerBadge?.setTextColor(Color.parseColor(colHex))
 
-        animateMorph(svc, dp(svc, 330), dp(svc, 82), dp(svc, 28).toFloat(), expanded = true)
+        animateMorph(svc, dp(svc, 334), dp(svc, 102), dp(svc, 30).toFloat(), expanded = true)
         scheduleAutoCollapse(svc, cfg.autoHideSec * 1000L)
     }
 
@@ -1024,7 +1083,13 @@ object DynamicIslandController {
         compactRow?.visibility = View.GONE
         bannerContainer?.visibility = View.GONE
         compactLeftEq?.setActive(false); compactRightEq?.setActive(false)
+        rootFrame?.animate()?.cancel()
+        rootFrame?.alpha = 1f
+        expandedCol?.animate()?.cancel()
+        expandedCol?.alpha = 0f
         expandedCol?.visibility = View.VISIBLE
+        expandedCol?.animate()?.alpha(1f)?.setDuration(140L)?.setStartDelay(30L)?.start()
+        expSub?.maxLines = if (requestedSlot == IslandSlot.NOTIF) 4 else 1
         val targetH = renderExpandedContent(svc, requestedSlot)
         animateMorph(svc, dp(svc, 344), dp(svc, targetH), dp(svc, 34).toFloat(), expanded = true)
         // Auto-collapse expanded card cleanly after autoHideSec + 4s
@@ -1153,8 +1218,12 @@ object DynamicIslandController {
                 expProgressGroup?.visibility = View.GONE
                 expTitle?.text = n.title
                 expSub?.text = n.text
-                val appDrawable = if (isTestMode) null else runCatching { svc.packageManager.getApplicationIcon(n.packageName) }.getOrNull()
-                if (appDrawable != null) {
+                val appDrawable = if (isTestMode || n.senderIcon != null) null else runCatching { svc.packageManager.getApplicationIcon(n.packageName) }.getOrNull()
+                if (n.senderIcon != null) {
+                    expArtView?.clearColorFilter()
+                    expArtView?.setPadding(0, 0, 0, 0)
+                    expArtView?.setImageBitmap(n.senderIcon)
+                } else if (appDrawable != null) {
                     expArtView?.clearColorFilter()
                     expArtView?.setPadding(0, 0, 0, 0)
                     expArtView?.setImageDrawable(appDrawable)
@@ -1179,7 +1248,7 @@ object DynamicIslandController {
                     if (!isTestMode) liveNotif = null
                     collapseToCompact(svc, keepTestAlive = false)
                 }
-                156
+                if (n.text.length > 55) 182 else 156
             }
 
             IslandSlot.CHARGE -> {
@@ -1287,12 +1356,12 @@ object DynamicIslandController {
         }, 220L)
 
         if (cfg.hideWhenIdle && !hasContinuousOrActiveContent(svc)) {
-            mainHandler.postDelayed({
+            secondBallFrame?.visibility = View.GONE
+            rootFrame?.animate()?.alpha(0f)?.setDuration(160L)?.withEndAction {
                 if (currentMode == IslandMode.COMPACT && !hasContinuousOrActiveContent(svc)) {
                     rootFrame?.visibility = View.GONE
-                    secondBallFrame?.visibility = View.GONE
                 }
-            }, 310L)
+            }?.start()
         }
     }
 
@@ -1319,7 +1388,7 @@ object DynamicIslandController {
         val targetX = baseX + stretchShift
 
         sizeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 285L
+            duration = 200L
             interpolator = fluidInterpolator
             addUpdateListener { anim ->
                 val f = anim.animatedValue as Float

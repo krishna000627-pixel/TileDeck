@@ -28,6 +28,7 @@ data class IslandConfig(
     val hideInLandscape: Boolean,
     val hideWhenIdle: Boolean,
     val autoHideSec: Int,               // Auto-hide transient alerts/GitHub/previews (default 5s)
+    val showBorder: Boolean,            // Hide boundary by default for seamless punch-hole blend
     val splitSecondBall: Boolean,       // Detached teardrop/second bubble beside main pill
     val stretchMode: String,            // "center", "left", "right"
     val compactStyle: String,           // "waves_audio", "art_waves", "minimal"
@@ -68,6 +69,7 @@ object DynamicIslandPrefs {
             hideInLandscape = p.getBoolean("hide_landscape", true),
             hideWhenIdle = p.getBoolean("hide_idle", false),
             autoHideSec = p.getInt("auto_hide_sec", 5).coerceIn(3, 15),
+            showBorder = p.getBoolean("show_border", false),
             splitSecondBall = p.getBoolean("split_second_ball", true),
             stretchMode = p.getString("stretch_mode", "center") ?: "center",
             compactStyle = p.getString("compact_style", "waves_audio") ?: "waves_audio",
@@ -92,6 +94,7 @@ object DynamicIslandPrefs {
     fun setHideInLandscape(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_landscape", value).apply()
     fun setHideWhenIdle(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_idle", value).apply()
     fun setAutoHideSec(context: Context, value: Int) = prefs(context).edit().putInt("auto_hide_sec", value.coerceIn(3, 15)).apply()
+    fun setShowBorder(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_border", value).apply()
     fun setSplitSecondBall(context: Context, value: Boolean) = prefs(context).edit().putBoolean("split_second_ball", value).apply()
     fun setStretchMode(context: Context, value: String) = prefs(context).edit().putString("stretch_mode", value).apply()
     fun setCompactStyle(context: Context, value: String) = prefs(context).edit().putString("compact_style", value).apply()
