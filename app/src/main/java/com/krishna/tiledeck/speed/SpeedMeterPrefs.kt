@@ -7,14 +7,11 @@ import java.util.Locale
 
 data class SpeedMeterConfig(
     val enabled: Boolean,
-    val statusBarIcon: Boolean,      // Crisp live KB/s or MB/s icon in Android Status Bar
-    val floatingPill: Boolean,       // Independent draggable mini pill (NOT on Dynamic Island)
-    val showUpDown: Boolean,         // Show both DL + UL vs compact total
-    val hideWhenZero: Boolean,       // Hide floating pill when speed < 1 KB/s
-    val hideInLandscape: Boolean,    // Auto-hide floating pill in landscape games/video
-    val pillPosition: String,        // "top_left", "top_right", "bottom_right", "custom"
-    val customXDp: Int,
-    val customYDp: Int
+    val highPriorityStatusBar: Boolean,  // Uses silent IMPORTANCE_DEFAULT channel + sortKey 0000 to stay first in Status Bar
+    val showOnLockScreen: Boolean,       // VISIBILITY_PUBLIC so speed shows on lock screen
+    val showUpDown: Boolean,             // Show Download + Upload breakdown in shade
+    val hideWhenZero: Boolean,           // Hide status bar icon when speed < 1 KB/s
+    val intervalMs: Long                 // 1000L (Fast 1s) or 2000L (Battery 2s)
 )
 
 object SpeedMeterPrefs {
@@ -27,31 +24,20 @@ object SpeedMeterPrefs {
         val p = prefs(context)
         return SpeedMeterConfig(
             enabled = p.getBoolean("enabled", false),
-            statusBarIcon = p.getBoolean("status_bar_icon", true),
-            floatingPill = p.getBoolean("floating_pill", true),
+            highPriorityStatusBar = p.getBoolean("high_priority_bar", true),
+            showOnLockScreen = p.getBoolean("show_lockscreen", true),
             showUpDown = p.getBoolean("show_up_down", true),
             hideWhenZero = p.getBoolean("hide_when_zero", false),
-            hideInLandscape = p.getBoolean("hide_landscape", true),
-            pillPosition = p.getString("pill_pos", "top_left") ?: "top_left",
-            customXDp = p.getInt("custom_x_dp", 12),
-            customYDp = p.getInt("custom_y_dp", 42)
+            intervalMs = p.getLong("interval_ms", 1000L).coerceIn(1000L, 3000L)
         )
     }
 
     fun setEnabled(context: Context, value: Boolean) = prefs(context).edit().putBoolean("enabled", value).apply()
-    fun setStatusBarIcon(context: Context, value: Boolean) = prefs(context).edit().putBoolean("status_bar_icon", value).apply()
-    fun setFloatingPill(context: Context, value: Boolean) = prefs(context).edit().putBoolean("floating_pill", value).apply()
+    fun setHighPriorityStatusBar(context: Context, value: Boolean) = prefs(context).edit().putBoolean("high_priority_bar", value).apply()
+    fun setShowOnLockScreen(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_lockscreen", value).apply()
     fun setShowUpDown(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_up_down", value).apply()
     fun setHideWhenZero(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_when_zero", value).apply()
-    fun setHideInLandscape(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_landscape", value).apply()
-    fun setPillPosition(context: Context, value: String) = prefs(context).edit().putString("pill_pos", value).apply()
-    fun setCustomXYDp(context: Context, xDp: Int, yDp: Int) {
-        prefs(context).edit()
-            .putString("pill_pos", "custom")
-            .putInt("custom_x_dp", xDp)
-            .putInt("custom_y_dp", yDp)
-            .apply()
-    }
+    fun setIntervalMs(context: Context, value: Long) = prefs(context).edit().putLong("interval_ms", value.coerceIn(1000L, 3000L)).apply()
 
     private fun todayKey(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 

@@ -13,26 +13,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.PixelFormat
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.Icon
 import android.net.TrafficStats
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.Gravity
-import android.view.MotionEvent
-import android.view.View
-import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
 import com.krishna.tiledeck.MainActivity
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 data class SpeedSnapshot(
     val downBps: Long = 0L,
@@ -44,28 +34,22 @@ data class SpeedSnapshot(
 )
 
 /**
- * Live Internet Speed Meter Engine (completely separate from Dynamic Island):
- * - Mode 1: Status Bar live speed icon (stacked number + KB/s or MB/s bitmap via silent ongoing Notification)
- * - Mode 2: Independent draggable floating mini pill via TYPE_ACCESSIBILITY_OVERLAY (zero draw-over-apps permission)
- * - 1-second TrafficStats sampling + today's data counter + 30-sample sparkline history
+ * Prioritized Status Bar Live Internet Speed Meter (No mini pill, completely separate from Dynamic Island):
+ * - High-Priority Silent Channel (IMPORTANCE_DEFAULT with null sound / zero vibration + sortKey "0000")
+ *   so Android SystemUI pins the live KB/s / MB/s icon at the FRONT of the status bar instead of hiding it.
+ * - Crisp stacked monochrome bitmap icon + live Download/Upload/Today shade card.
  */
 object SpeedMeterController {
 
-    private const val CHANNEL_ID = "tiledeck_net_speed_v24"
+    private const val CHANNEL_PRIORITY_ID = "tiledeck_net_speed_priority_v26"
+    private const val CHANNEL_LOW_ID = "tiledeck_net_speed_low_v26"
     private const val NOTIF_ID = 24091
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val sansBold: Typeface by lazy { Typeface.create("sans-serif-condensed", Typeface.BOLD) }
-    private val monoBold: Typeface by lazy { Typeface.create("monospace", Typeface.BOLD) }
 
     private var serviceRef: TileDeckAccessibilityService? = null
     private var appContextRef: Context? = null
-    private var windowManager: WindowManager? = null
-
-    // Independent floating mini pill (NOT connected to Dynamic Island)
-    private var pillRoot: LinearLayout? = null
-    private var pillText: TextView? = null
-    private var pillParams: WindowManager.LayoutParams? = null
 
     private var running = false
     private var lastRxBytes = -1L
@@ -73,13 +57,6 @@ object SpeedMeterController {
     private var lastSampleMs = 0L
     private var peakDownBps = 0L
     private val history = ArrayDeque<Float>(32)
-
-    // Drag tracking for floating mini pill
-    private var dragStartRawX = 0f
-    private var dragStartRawY = 0f
-    private var dragStartParamX = 0
-    private var dragStartParamY = 0
-    private var movedDuringDrag = false
 
     @Volatile
     var latestSnapshot: SpeedSnapshot = SpeedSnapshot()
@@ -89,8 +66,9 @@ object SpeedMeterController {
         override fun run() {
             if (!running) return
             val ctx = serviceRef ?: appContextRef ?: return
-            sampleAndRender(ctx)
-            mainHandler.postDelayed(this, 1000L)
+            val cfg = SpeedMeterPrefs.load(ctx)
+            sampleAndRender(ctx, cfg)
+            mainHandler.postDelayed(this, cfg.intervalMs)
         }
     }
 
@@ -98,7 +76,6 @@ object SpeedMeterController {
         mainHandler.post {
             serviceRef = service
             appContextRef = service.applicationContext
-            windowManager = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
             if (SpeedMeterPrefs.load(service).enabled) {
                 startInternal(service)
             }
@@ -107,9 +84,7 @@ object SpeedMeterController {
 
     fun detach() {
         mainHandler.post {
-            removeFloatingPill()
             serviceRef = null
-            windowManager = null
         }
     }
 
@@ -125,14 +100,9 @@ object SpeedMeterController {
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun onConfigurationChanged(newConfig: Configuration) {
-        mainHandler.post {
-            val ctx = serviceRef ?: return@post
-            val cfg = SpeedMeterPrefs.load(ctx)
-            if (!cfg.enabled || !cfg.floatingPill) return@post
-            val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-            pillRoot?.visibility = if (cfg.hideInLandscape && isLandscape) View.GONE else View.VISIBLE
-        }
+        // Status bar notification icon handles orientation natively
     }
 
     fun resetPeakAndToday(context: Context) {
@@ -150,18 +120,7 @@ object SpeedMeterController {
     }
 
     private fun startInternal(ctx: Context) {
-        ensureNotificationChannel(ctx)
-        val cfg = SpeedMeterPrefs.load(ctx)
-        if (!cfg.statusBarIcon) {
-            cancelStatusNotification(ctx)
-        }
-        val svc = serviceRef
-        if (svc != null && cfg.floatingPill) {
-            ensureFloatingPill(svc, cfg)
-        } else {
-            removeFloatingPill()
-        }
-
+        ensureNotificationChannels(ctx)
         if (!running) {
             running = true
             lastRxBytes = TrafficStats.getTotalRxBytes()
@@ -171,19 +130,20 @@ object SpeedMeterController {
             latestSnapshot = latestSnapshot.copy(todayRxBytes = todayRx, todayTxBytes = todayTx)
             mainHandler.removeCallbacks(tickRunnable)
             mainHandler.post(tickRunnable)
+        } else {
+            // Immediately apply updated priority/channel settings
+            sampleAndRender(ctx, SpeedMeterPrefs.load(ctx))
         }
     }
 
     private fun stopInternal(ctx: Context) {
         running = false
         mainHandler.removeCallbacks(tickRunnable)
-        removeFloatingPill()
         cancelStatusNotification(ctx)
         latestSnapshot = latestSnapshot.copy(downBps = 0L, upBps = 0L)
     }
 
-    private fun sampleAndRender(ctx: Context) {
-        val cfg = SpeedMeterPrefs.load(ctx)
+    private fun sampleAndRender(ctx: Context, cfg: SpeedMeterConfig) {
         if (!cfg.enabled) {
             stopInternal(ctx)
             return
@@ -229,181 +189,56 @@ object SpeedMeterController {
         )
 
         val totalBps = downBps + upBps
-
-        // 1. Update Status Bar Notification Icon (if enabled)
-        if (cfg.statusBarIcon) {
-            updateStatusNotification(ctx, downBps, upBps, todayRx, todayTx)
-        } else {
+        if (cfg.hideWhenZero && totalBps < 1024L) {
             cancelStatusNotification(ctx)
-        }
-
-        // 2. Update Independent Floating Mini Pill (if enabled and Accessibility attached)
-        val svc = serviceRef
-        if (svc != null && cfg.floatingPill) {
-            ensureFloatingPill(svc, cfg)
-            val isLandscape = svc.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val hideZero = cfg.hideWhenZero && totalBps < 1024L
-            val hideLand = cfg.hideInLandscape && isLandscape
-            pillRoot?.visibility = if (hideZero || hideLand) View.GONE else View.VISIBLE
-            pillText?.text = if (cfg.showUpDown) {
-                "D ${formatCompactSpeed(downBps)}  |  U ${formatCompactSpeed(upBps)}"
-            } else {
-                formatCompactSpeed(totalBps)
-            }
         } else {
-            removeFloatingPill()
+            updateStatusNotification(ctx, cfg, downBps, upBps, todayRx, todayTx)
         }
     }
 
-    private fun ensureFloatingPill(svc: TileDeckAccessibilityService, cfg: SpeedMeterConfig) {
-        val wm = windowManager ?: return
-        val (grav, posX, posY) = computePillPlacement(svc, cfg)
-
-        if (pillRoot == null) {
-            val bg = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(Color.parseColor("#EB06090F"))
-                setStroke(dp(svc, 1), Color.parseColor("#FF1E293B"))
-                cornerRadius = dp(svc, 14).toFloat()
-            }
-            val tv = TextView(svc).apply {
-                setTextColor(Color.parseColor("#FF34D399"))
-                textSize = 10.5f
-                typeface = monoBold
-                text = "0 KB/s"
-                maxLines = 1
-            }
-            val container = LinearLayout(svc).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                background = bg
-                elevation = dp(svc, 8).toFloat()
-                setPadding(dp(svc, 9), dp(svc, 4), dp(svc, 9), dp(svc, 4))
-                addView(tv)
-                setOnTouchListener { _, ev ->
-                    val lp = pillParams ?: return@setOnTouchListener false
-                    when (ev.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            dragStartRawX = ev.rawX
-                            dragStartRawY = ev.rawY
-                            dragStartParamX = lp.x
-                            dragStartParamY = lp.y
-                            movedDuringDrag = false
-                            true
-                        }
-                        MotionEvent.ACTION_MOVE -> {
-                            val dx = (ev.rawX - dragStartRawX).roundToInt()
-                            val dy = (ev.rawY - dragStartRawY).roundToInt()
-                            if (abs(dx) > 6 || abs(dy) > 6) {
-                                movedDuringDrag = true
-                                val xSign = if ((lp.gravity and Gravity.END) == Gravity.END) -1 else 1
-                                val ySign = if ((lp.gravity and Gravity.BOTTOM) == Gravity.BOTTOM) -1 else 1
-                                lp.x = (dragStartParamX + dx * xSign).coerceAtLeast(0)
-                                lp.y = (dragStartParamY + dy * ySign).coerceAtLeast(0)
-                                runCatching { wm.updateViewLayout(this, lp) }
-                            }
-                            true
-                        }
-                        MotionEvent.ACTION_UP -> {
-                            if (movedDuringDrag) {
-                                val density = svc.resources.displayMetrics.density
-                                // Convert to TOP|START coordinates so custom drag position persists cleanly
-                                val loc = IntArray(2)
-                                getLocationOnScreen(loc)
-                                val xDp = (loc[0] / density).roundToInt().coerceAtLeast(0)
-                                val yDp = (loc[1] / density).roundToInt().coerceAtLeast(0)
-                                SpeedMeterPrefs.setCustomXYDp(svc, xDp, yDp)
-                                lp.gravity = Gravity.TOP or Gravity.START
-                                lp.x = dp(svc, xDp)
-                                lp.y = dp(svc, yDp)
-                                runCatching { wm.updateViewLayout(this, lp) }
-                            } else {
-                                // Tap pill opens TileDeck Speed Meter screen
-                                runCatching {
-                                    val i = Intent(Intent.ACTION_VIEW, Uri.parse("tiledeck://speed"), svc, MainActivity::class.java)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    svc.startActivity(i)
-                                }
-                            }
-                            true
-                        }
-                        else -> false
-                    }
-                }
-            }
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = grav
-                x = posX
-                y = posY
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                }
-            }
-            pillRoot = container
-            pillText = tv
-            pillParams = lp
-            runCatching { wm.addView(container, lp) }
-        } else {
-            val lp = pillParams ?: return
-            if (lp.gravity != grav || lp.x != posX || lp.y != posY) {
-                lp.gravity = grav
-                lp.x = posX
-                lp.y = posY
-                runCatching { wm.updateViewLayout(pillRoot, lp) }
-            }
-        }
-    }
-
-    private fun computePillPlacement(ctx: Context, cfg: SpeedMeterConfig): Triple<Int, Int, Int> {
-        return when (cfg.pillPosition) {
-            "top_right" -> Triple(Gravity.TOP or Gravity.END, dp(ctx, 10), dp(ctx, 44))
-            "bottom_right" -> Triple(Gravity.BOTTOM or Gravity.END, dp(ctx, 12), dp(ctx, 88))
-            "custom" -> Triple(Gravity.TOP or Gravity.START, dp(ctx, cfg.customXDp), dp(ctx, cfg.customYDp))
-            else -> Triple(Gravity.TOP or Gravity.START, dp(ctx, 10), dp(ctx, 44))
-        }
-    }
-
-    private fun removeFloatingPill() {
-        val wm = windowManager
-        if (wm != null) {
-            pillRoot?.let { runCatching { wm.removeViewImmediate(it) } }
-        }
-        pillRoot = null
-        pillText = null
-        pillParams = null
-    }
-
-    private fun ensureNotificationChannel(ctx: Context) {
+    private fun ensureNotificationChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                val ch = NotificationChannel(
-                    CHANNEL_ID,
-                    "Live Internet Speed Meter",
+            if (nm.getNotificationChannel(CHANNEL_PRIORITY_ID) == null) {
+                val priorityCh = NotificationChannel(
+                    CHANNEL_PRIORITY_ID,
+                    "Net Speed Meter (Priority Status Bar)",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Pins live KB/s and MB/s speed at the front of the status bar silently"
+                    setShowBadge(false)
+                    enableVibration(false)
+                    enableLights(false)
+                    setSound(null, null)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                }
+                nm.createNotificationChannel(priorityCh)
+            }
+            if (nm.getNotificationChannel(CHANNEL_LOW_ID) == null) {
+                val lowCh = NotificationChannel(
+                    CHANNEL_LOW_ID,
+                    "Net Speed Meter (Minimal)",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Shows real-time download and upload speed in the status bar"
+                    description = "Shows live internet speed in the silent notification section"
                     setShowBadge(false)
                     enableVibration(false)
                     enableLights(false)
                     setSound(null, null)
                 }
-                nm.createNotificationChannel(ch)
+                nm.createNotificationChannel(lowCh)
             }
         }
     }
 
-    private fun updateStatusNotification(ctx: Context, downBps: Long, upBps: Long, todayRx: Long, todayTx: Long) {
+    private fun updateStatusNotification(
+        ctx: Context,
+        cfg: SpeedMeterConfig,
+        downBps: Long,
+        upBps: Long,
+        todayRx: Long,
+        todayTx: Long
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                 return
@@ -415,7 +250,7 @@ object SpeedMeterController {
         val iconBmp = renderStatusBarSpeedBitmap(numStr, unitStr)
 
         val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tiledeck://speed"), ctx, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_SINGLE_TOP)
         val pi = PendingIntent.getActivity(
             ctx,
             24091,
@@ -423,24 +258,37 @@ object SpeedMeterController {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val channelId = if (cfg.highPriorityStatusBar) CHANNEL_PRIORITY_ID else CHANNEL_LOW_ID
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(ctx, CHANNEL_ID)
+            Notification.Builder(ctx, channelId)
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(ctx)
         }
 
-        val notif = builder
+        val detailText = if (cfg.showUpDown) {
+            "Down: ${formatCompactSpeed(downBps)}  |  Up: ${formatCompactSpeed(upBps)}  |  Today: ${formatBytes(todayRx + todayTx)}"
+        } else {
+            "Peak: ${formatCompactSpeed(peakDownBps)}  |  Today: ${formatBytes(todayRx + todayTx)}"
+        }
+
+        builder
             .setSmallIcon(Icon.createWithBitmap(iconBmp))
             .setContentTitle("Speed: ${formatCompactSpeed(totalBps)}")
-            .setContentText("Down: ${formatCompactSpeed(downBps)}  |  Up: ${formatCompactSpeed(upBps)}  |  Today: ${formatBytes(todayRx + todayTx)}")
+            .setContentText(detailText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setSortKey("0000")
+            .setVisibility(if (cfg.showOnLockScreen) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET)
             .setContentIntent(pi)
-            .build()
 
-        runCatching { nm.notify(NOTIF_ID, notif) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+
+        runCatching { nm.notify(NOTIF_ID, builder.build()) }
     }
 
     private fun cancelStatusNotification(ctx: Context) {
@@ -501,7 +349,4 @@ object SpeedMeterController {
             else -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
         }
     }
-
-    private fun dp(context: Context, value: Int): Int =
-        (value * context.resources.displayMetrics.density).roundToInt()
 }

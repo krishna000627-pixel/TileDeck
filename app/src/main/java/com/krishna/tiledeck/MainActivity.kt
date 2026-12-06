@@ -65,7 +65,10 @@ import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.island.GitHubMonitor
 import com.krishna.tiledeck.ui.AppLockActivity
 import com.krishna.tiledeck.ui.DynamicIslandStudioScreen
+import com.krishna.tiledeck.speed.SpeedMeterController
+import com.krishna.tiledeck.speed.SpeedMeterPrefs
 import com.krishna.tiledeck.ui.SpeedMeterScreen
+import kotlinx.coroutines.delay
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.data.TileSpec
 import com.krishna.tiledeck.island.DynamicIslandController
@@ -313,13 +316,78 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v25.0 | 125 TILES + SPEED METER",
+            meta = "v26.0 | 125 TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
             }
         )
+
+        // Prioritized Live Status Bar Speed Meter Card
+        var speedOn by remember(tick) { mutableStateOf(SpeedMeterPrefs.load(context).enabled) }
+        var speedSnap by remember { mutableStateOf(SpeedMeterController.latestSnapshot) }
+        LaunchedEffect(speedOn) {
+            while (true) {
+                speedSnap = SpeedMeterController.latestSnapshot
+                delay(1000L)
+            }
+        }
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (speedOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth().clickable { onOpenSpeed() }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_qs_net_speed),
+                            contentDescription = "Net Speed Meter",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            if (speedOn) "LIVE SPEED  |  ${SpeedMeterController.formatCompactSpeed(speedSnap.downBps + speedSnap.upBps)}"
+                            else "STATUS BAR SPEED METER",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1
+                        )
+                        Text(
+                            if (speedOn) "D ${SpeedMeterController.formatCompactSpeed(speedSnap.downBps)}  |  U ${SpeedMeterController.formatCompactSpeed(speedSnap.upBps)}  |  ${SpeedMeterController.formatBytes(speedSnap.todayRxBytes + speedSnap.todayTxBytes)}"
+                            else "Pinned priority KB/s icon in Status Bar (tap for graph)",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Switch(
+                    checked = speedOn,
+                    onCheckedChange = { on ->
+                        speedOn = on
+                        SpeedMeterPrefs.setEnabled(context, on)
+                        SpeedMeterController.syncFromPrefs(context)
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
 
         // 3 Crisp Metric Cards
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -390,17 +458,7 @@ private fun DeckHomePage(
                     }
                 }
             }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
-                modifier = Modifier.weight(1.1f).clickable { onOpenSpeed() }
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp)) {
-                    Text("Speed", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text("KB/s Live", fontSize = 9.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                }
-            }
+
         }
 
         Spacer(Modifier.height(16.dp))
@@ -625,10 +683,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v25.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v26.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v25.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v26.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }

@@ -33,7 +33,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.krishna.tiledeck.speed.SpeedMeterController
 import com.krishna.tiledeck.speed.SpeedMeterPrefs
 import kotlinx.coroutines.delay
@@ -41,13 +43,24 @@ import kotlinx.coroutines.delay
 @Composable
 fun SpeedMeterScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var cfg by remember { mutableStateOf(SpeedMeterPrefs.load(context)) }
     var snap by remember { mutableStateOf(SpeedMeterController.latestSnapshot) }
+    var resumeTick by remember { mutableIntStateOf(0) }
 
-    val a11yReady = TileDeckAccessibilityService.instance != null
-    val notifPermOk = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    } else true
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notifPermOk = remember(resumeTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else true
+    }
 
     LaunchedEffect(cfg.enabled) {
         while (true) {
@@ -90,7 +103,7 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Net Speed Meter", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Text("STATUS BAR + FLOATING PILL (SEPARATE FROM ISLAND)", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
+                    Text("PRIORITY STATUS BAR SPEED ICON", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = accent)
                 }
             }
             Switch(
@@ -98,8 +111,8 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
                 onCheckedChange = { on ->
                     SpeedMeterPrefs.setEnabled(context, on)
                     sync()
-                    if (on && cfg.floatingPill && !a11yReady) {
-                        Toast.makeText(context, "Enable Accessibility in Perms for Floating Pill", Toast.LENGTH_SHORT).show()
+                    if (on && !notifPermOk) {
+                        Toast.makeText(context, "Allow Notifications below to show Speed Icon in Status Bar", Toast.LENGTH_SHORT).show()
                     }
                 }
             )
@@ -192,7 +205,7 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
             }
         }
 
-        // Display Modes Card
+        // Status Bar Priority Settings Card
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -200,10 +213,10 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("DISPLAY MODES (OFF DYNAMIC ISLAND)", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                Text("STATUS BAR PRIORITY & BEHAVIOR", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
                 if (!notifPermOk) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Allow Notifications for Status Bar Speed Icon.", fontSize = 11.5.sp, color = Color(0xFFF59E0B), modifier = Modifier.weight(1f))
+                        Text("Allow Notifications so the live KB/s icon renders in Status Bar.", fontSize = 11.5.sp, color = Color(0xFFF59E0B), modifier = Modifier.weight(1f))
                         TextButton(onClick = {
                             val i = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                                 putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -213,44 +226,32 @@ fun SpeedMeterScreen(onBack: () -> Unit) {
                         }) { Text("Allow", fontSize = 11.5.sp) }
                     }
                 }
-                SpeedSwitchRow("Status Bar Speed Icon (KB/s & MB/s)", cfg.statusBarIcon) {
-                    SpeedMeterPrefs.setStatusBarIcon(context, it); sync()
+                SpeedSwitchRow("Pin to Front of Status Bar (High Priority, Silent)", cfg.highPriorityStatusBar) {
+                    SpeedMeterPrefs.setHighPriorityStatusBar(context, it); sync()
                 }
-                SpeedSwitchRow("Independent Floating Mini Pill (Draggable)", cfg.floatingPill) {
-                    SpeedMeterPrefs.setFloatingPill(context, it); sync()
+                SpeedSwitchRow("Show Live Speed on Lock Screen", cfg.showOnLockScreen) {
+                    SpeedMeterPrefs.setShowOnLockScreen(context, it); sync()
                 }
-                SpeedSwitchRow("Show Both Download & Upload in Pill", cfg.showUpDown) {
+                SpeedSwitchRow("Show Download + Upload in Shade", cfg.showUpDown) {
                     SpeedMeterPrefs.setShowUpDown(context, it); sync()
                 }
-                SpeedSwitchRow("Hide Floating Pill at 0 KB/s", cfg.hideWhenZero) {
+                SpeedSwitchRow("Hide Status Bar Icon at 0 KB/s", cfg.hideWhenZero) {
                     SpeedMeterPrefs.setHideWhenZero(context, it); sync()
                 }
-                SpeedSwitchRow("Auto-Hide in Landscape Games", cfg.hideInLandscape) {
-                    SpeedMeterPrefs.setHideInLandscape(context, it); sync()
-                }
-            }
-        }
 
-        // Floating Pill Dock Position Card
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("FLOATING PILL POSITION (OR DRAG ANYWHERE)", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("top_left" to "Top Left", "top_right" to "Top Right", "bottom_right" to "Bottom Right").forEach { (id, lbl) ->
-                        val sel = cfg.pillPosition == id
+                Text("REFRESH INTERVAL", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1000L to "1s Fast", 2000L to "2s Battery").forEach { (ms, lbl) ->
+                        val sel = cfg.intervalMs == ms
                         OutlinedButton(
-                            onClick = { SpeedMeterPrefs.setPillPosition(context, id); sync() },
+                            onClick = { SpeedMeterPrefs.setIntervalMs(context, ms); sync() },
                             modifier = Modifier.weight(1f),
                             border = BorderStroke(1.dp, if (sel) accent else MaterialTheme.colorScheme.outline),
                             contentPadding = PaddingValues(6.dp)
-                        ) { Text(lbl, fontSize = 11.sp, color = if (sel) accent else MaterialTheme.colorScheme.onSurface) }
+                        ) { Text(lbl, fontSize = 11.5.sp, color = if (sel) accent else MaterialTheme.colorScheme.onSurface) }
                     }
                 }
+
                 OutlinedButton(
                     onClick = {
                         SpeedMeterController.resetPeakAndToday(context)
