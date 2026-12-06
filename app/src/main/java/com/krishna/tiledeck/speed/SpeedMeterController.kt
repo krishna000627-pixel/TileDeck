@@ -1,24 +1,28 @@
 package com.krishna.tiledeck.speed
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.PixelFormat
+import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
 import android.net.TrafficStats
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.TypedValue
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.TextView
+import com.krishna.tiledeck.MainActivity
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import java.util.Locale
-import kotlin.math.roundToInt
 
 data class SpeedSnapshot(
     val downBps: Long = 0L,
@@ -30,27 +34,23 @@ data class SpeedSnapshot(
 )
 
 /**
- * Native Status-Bar Internet Speed Meter (Zero Notification, Zero Pill Box, Zero Dynamic Island Overlap):
- * - Renders pure transparent-background, click-through native typography directly inside the Android status bar
- *   via TYPE_ACCESSIBILITY_OVERLAY (FLAG_NOT_TOUCHABLE | FLAG_NOT_FOCUSABLE | LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS).
- * - Default slot sits in the empty Moto G35 5G status-bar gap just left of VoNR/Wi-Fi where notifications never collide.
- * - Zero persistent notification in the shade, zero black pill box.
+ * Notification-based Priority Status Bar Speed Meter:
+ * - High-Priority Silent Channel (IMPORTANCE_DEFAULT with null sound & zero vibration + sortKey "0000")
+ *   so Android SystemUI pins the live KB/s / MB/s icon at the FRONT of the status bar.
+ * - Ultra-crisp 96x96 full-height bold stacked monochrome bitmap icon for maximum legibility.
+ * - Zero floating mini pill, completely separate from Dynamic Island.
  */
 object SpeedMeterController {
 
-    private const val LEGACY_NOTIF_ID = 24091
+    private const val CHANNEL_PRIORITY_ID = "tiledeck_net_speed_priority_v29"
+    private const val CHANNEL_LOW_ID = "tiledeck_net_speed_low_v29"
+    private const val NOTIF_ID = 24091
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val sansBold: Typeface by lazy { Typeface.create("sans-serif-medium", Typeface.BOLD) }
+    private val sansBold: Typeface by lazy { Typeface.create("sans-serif-condensed", Typeface.BOLD) }
 
     private var serviceRef: TileDeckAccessibilityService? = null
     private var appContextRef: Context? = null
-    private var windowManager: WindowManager? = null
-
-    private var overlayRoot: LinearLayout? = null
-    private var lineTop: TextView? = null
-    private var lineBottom: TextView? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
 
     private var running = false
     private var lastRxBytes = -1L
@@ -77,8 +77,6 @@ object SpeedMeterController {
         mainHandler.post {
             serviceRef = service
             appContextRef = service.applicationContext
-            windowManager = service.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
-            cancelAnyLegacyNotification(service)
             if (SpeedMeterPrefs.load(service).enabled) {
                 startInternal(service)
             }
@@ -87,33 +85,25 @@ object SpeedMeterController {
 
     fun detach() {
         mainHandler.post {
-            removeOverlay()
             serviceRef = null
-            windowManager = null
         }
     }
 
     fun syncFromPrefs(context: Context) {
         mainHandler.post {
             appContextRef = context.applicationContext
-            cancelAnyLegacyNotification(context)
             val cfg = SpeedMeterPrefs.load(context)
             if (cfg.enabled) {
                 startInternal(serviceRef ?: context.applicationContext)
             } else {
-                stopInternal()
+                stopInternal(context.applicationContext)
             }
         }
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun onConfigurationChanged(newConfig: Configuration) {
-        mainHandler.post {
-            val svc = serviceRef ?: return@post
-            val cfg = SpeedMeterPrefs.load(svc)
-            if (!cfg.enabled) return@post
-            val isLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
-            overlayRoot?.visibility = if (cfg.hideInLandscape && isLandscape) View.GONE else View.VISIBLE
-        }
+        // Status bar notification icon handles orientation natively
     }
 
     fun resetPeakAndToday(context: Context) {
@@ -130,14 +120,8 @@ object SpeedMeterController {
         }
     }
 
-    private fun cancelAnyLegacyNotification(ctx: Context) {
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        runCatching { nm.cancel(LEGACY_NOTIF_ID) }
-    }
-
     private fun startInternal(ctx: Context) {
-        val cfg = SpeedMeterPrefs.load(ctx)
-        serviceRef?.let { ensureOverlay(it, cfg) }
+        ensureNotificationChannels(ctx)
         if (!running) {
             running = true
             lastRxBytes = TrafficStats.getTotalRxBytes()
@@ -148,20 +132,20 @@ object SpeedMeterController {
             mainHandler.removeCallbacks(tickRunnable)
             mainHandler.post(tickRunnable)
         } else {
-            sampleAndRender(ctx, cfg)
+            sampleAndRender(ctx, SpeedMeterPrefs.load(ctx))
         }
     }
 
-    private fun stopInternal() {
+    private fun stopInternal(ctx: Context) {
         running = false
         mainHandler.removeCallbacks(tickRunnable)
-        removeOverlay()
+        cancelStatusNotification(ctx)
         latestSnapshot = latestSnapshot.copy(downBps = 0L, upBps = 0L)
     }
 
     private fun sampleAndRender(ctx: Context, cfg: SpeedMeterConfig) {
         if (!cfg.enabled) {
-            stopInternal()
+            stopInternal(ctx)
             return
         }
 
@@ -204,125 +188,138 @@ object SpeedMeterController {
             historyDownKbps = history.toList()
         )
 
-        val svc = serviceRef ?: return
-        ensureOverlay(svc, cfg)
-
         val totalBps = downBps + upBps
-        val isLandscape = svc.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val hideZero = cfg.hideWhenZero && totalBps < 1024L
-        val hideLand = cfg.hideInLandscape && isLandscape
-        overlayRoot?.visibility = if (hideZero || hideLand) View.GONE else View.VISIBLE
-
-        when (cfg.displayStyle) {
-            "single" -> {
-                lineTop?.setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.textSizeSp.toFloat())
-                lineTop?.text = formatCompactSpeed(totalBps)
-                lineBottom?.visibility = View.GONE
-            }
-            "dual" -> {
-                val sz = (cfg.textSizeSp - 2).coerceAtLeast(7).toFloat()
-                lineTop?.setTextSize(TypedValue.COMPLEX_UNIT_SP, sz)
-                lineBottom?.setTextSize(TypedValue.COMPLEX_UNIT_SP, sz)
-                lineTop?.text = "D ${formatTinySpeed(downBps)}"
-                lineBottom?.text = "U ${formatTinySpeed(upBps)}"
-                lineBottom?.visibility = View.VISIBLE
-            }
-            else -> {
-                // Native MIUI / OxygenOS stacked 2-line status bar speed (e.g. "1.4" over "MB/s")
-                val (numStr, unitStr) = splitSpeed(totalBps)
-                lineTop?.setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.textSizeSp.toFloat())
-                lineBottom?.setTextSize(TypedValue.COMPLEX_UNIT_SP, (cfg.textSizeSp - 3).coerceAtLeast(6).toFloat())
-                lineTop?.text = numStr
-                lineBottom?.text = unitStr
-                lineBottom?.visibility = View.VISIBLE
-            }
+        if (cfg.hideWhenZero && totalBps < 1024L) {
+            cancelStatusNotification(ctx)
+        } else {
+            updateStatusNotification(ctx, cfg, downBps, upBps, todayRx, todayTx)
         }
     }
 
-    private fun ensureOverlay(svc: TileDeckAccessibilityService, cfg: SpeedMeterConfig) {
-        val wm = windowManager ?: return
-        val grav = if (cfg.slotPreset == "right_native") {
-            Gravity.TOP or Gravity.END
-        } else {
-            Gravity.TOP or Gravity.START
-        }
-        val xPx = dp(svc, cfg.offsetXDp)
-        val yPx = dp(svc, cfg.offsetYDp)
-
-        if (overlayRoot == null) {
-            val topTv = TextView(svc).apply {
-                setTextColor(Color.WHITE)
-                typeface = sansBold
-                includeFontPadding = false
-                setLineSpacing(0f, 0.88f)
-                gravity = Gravity.CENTER
-                setShadowLayer(2.2f, 0f, 0.8f, Color.parseColor("#B0000000"))
-                text = "0"
-            }
-            val botTv = TextView(svc).apply {
-                setTextColor(Color.parseColor("#E6FFFFFF"))
-                typeface = sansBold
-                includeFontPadding = false
-                setLineSpacing(0f, 0.85f)
-                gravity = Gravity.CENTER
-                setShadowLayer(2.2f, 0f, 0.8f, Color.parseColor("#B0000000"))
-                text = "KB/s"
-            }
-            val col = LinearLayout(svc).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                setBackgroundColor(Color.TRANSPARENT)
-                addView(topTv)
-                addView(botTv)
-            }
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                PixelFormat.TRANSLUCENT
-            ).apply {
-                gravity = grav
-                x = xPx
-                y = yPx
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+    private fun ensureNotificationChannels(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.getNotificationChannel(CHANNEL_PRIORITY_ID) == null) {
+                val priorityCh = NotificationChannel(
+                    CHANNEL_PRIORITY_ID,
+                    "Net Speed Meter (Priority Status Bar)",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Pins live KB/s and MB/s speed at the front of the status bar silently"
+                    setShowBadge(false)
+                    enableVibration(false)
+                    enableLights(false)
+                    setSound(null, null)
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 }
+                nm.createNotificationChannel(priorityCh)
             }
-            overlayRoot = col
-            lineTop = topTv
-            lineBottom = botTv
-            overlayParams = lp
-            runCatching { wm.addView(col, lp) }
+            if (nm.getNotificationChannel(CHANNEL_LOW_ID) == null) {
+                val lowCh = NotificationChannel(
+                    CHANNEL_LOW_ID,
+                    "Net Speed Meter (Minimal)",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Shows live internet speed in the silent notification section"
+                    setShowBadge(false)
+                    enableVibration(false)
+                    enableLights(false)
+                    setSound(null, null)
+                }
+                nm.createNotificationChannel(lowCh)
+            }
+        }
+    }
+
+    private fun updateStatusNotification(
+        ctx: Context,
+        cfg: SpeedMeterConfig,
+        downBps: Long,
+        upBps: Long,
+        todayRx: Long,
+        todayTx: Long
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                return
+            }
+        }
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val totalBps = downBps + upBps
+        val (numStr, unitStr) = splitSpeedForIcon(totalBps)
+        val iconBmp = renderStatusBarSpeedBitmap(numStr, unitStr)
+
+        val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("tiledeck://speed"), ctx, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pi = PendingIntent.getActivity(
+            ctx,
+            24091,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val channelId = if (cfg.highPriorityStatusBar) CHANNEL_PRIORITY_ID else CHANNEL_LOW_ID
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(ctx, channelId)
         } else {
-            val lp = overlayParams ?: return
-            if (lp.gravity != grav || lp.x != xPx || lp.y != yPx) {
-                lp.gravity = grav
-                lp.x = xPx
-                lp.y = yPx
-                runCatching { wm.updateViewLayout(overlayRoot, lp) }
-            }
+            @Suppress("DEPRECATION")
+            Notification.Builder(ctx)
         }
+
+        val detailText = if (cfg.showUpDown) {
+            "Down: ${formatCompactSpeed(downBps)}  |  Up: ${formatCompactSpeed(upBps)}  |  Today: ${formatBytes(todayRx + todayTx)}"
+        } else {
+            "Peak: ${formatCompactSpeed(peakDownBps)}  |  Today: ${formatBytes(todayRx + todayTx)}"
+        }
+
+        builder
+            .setSmallIcon(Icon.createWithBitmap(iconBmp))
+            .setContentTitle("Speed: ${formatCompactSpeed(totalBps)}")
+            .setContentText(detailText)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setSortKey("0000")
+            .setVisibility(if (cfg.showOnLockScreen) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_SECRET)
+            .setContentIntent(pi)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+
+        runCatching { nm.notify(NOTIF_ID, builder.build()) }
     }
 
-    private fun removeOverlay() {
-        val wm = windowManager
-        if (wm != null) {
-            overlayRoot?.let { runCatching { wm.removeViewImmediate(it) } }
-        }
-        overlayRoot = null
-        lineTop = null
-        lineBottom = null
-        overlayParams = null
+    private fun cancelStatusNotification(ctx: Context) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching { nm.cancel(NOTIF_ID) }
     }
 
-    private fun splitSpeed(bps: Long): Pair<String, String> {
+    private fun renderStatusBarSpeedBitmap(number: String, unit: String): Bitmap {
+        val size = 96
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+
+        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = sansBold
+            textSize = if (number.length >= 4) 44f else if (number.length == 3) 52f else 60f
+        }
+        val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textAlign = Paint.Align.CENTER
+            typeface = sansBold
+            textSize = 31f
+        }
+
+        canvas.drawText(number, size / 2f, 56f, numPaint)
+        canvas.drawText(unit, size / 2f, 92f, unitPaint)
+        return bmp
+    }
+
+    private fun splitSpeedForIcon(bps: Long): Pair<String, String> {
         val kb = bps / 1024.0
         return when {
             kb >= 1024.0 -> {
@@ -332,15 +329,6 @@ object SpeedMeterController {
             }
             kb >= 1.0 -> String.format(Locale.US, "%.0f", kb) to "KB/s"
             else -> "0" to "KB/s"
-        }
-    }
-
-    private fun formatTinySpeed(bps: Long): String {
-        val kb = bps / 1024.0
-        return when {
-            kb >= 1024.0 -> String.format(Locale.US, "%.1fM", kb / 1024.0)
-            kb >= 1.0 -> String.format(Locale.US, "%.0fK", kb)
-            else -> "0K"
         }
     }
 
@@ -361,7 +349,4 @@ object SpeedMeterController {
             else -> String.format(Locale.US, "%.0f KB", bytes / 1024.0)
         }
     }
-
-    private fun dp(context: Context, value: Int): Int =
-        (value * context.resources.displayMetrics.density).roundToInt()
 }
