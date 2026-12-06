@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 
 /**
  * Click-through 120Hz Notification Edge Lighting rendered via TYPE_ACCESSIBILITY_OVERLAY
- * (zero SYSTEM_ALERT_WINDOW permission required) with rotating SweepGradient neon perimeter.
+ * (zero overlay permission permission required) with rotating SweepGradient neon perimeter.
  */
 object EdgeLightingController {
 

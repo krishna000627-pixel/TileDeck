@@ -9,18 +9,32 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.island.DynamicIslandController
+import com.krishna.tiledeck.island.DynamicIslandPrefs
+import com.krishna.tiledeck.island.GitHubMonitor
 import com.krishna.tiledeck.ui.AppLockActivity
 
 class TileDeckAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var pendingRelockRunnable: Runnable? = null
+
+    private val githubPollRunnable = object : Runnable {
+        override fun run() {
+            val cfg = DynamicIslandPrefs.load(applicationContext)
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (cfg.enabled && cfg.githubEnabled && (pm?.isInteractive != false)) {
+                GitHubMonitor.fetchLatestNow(applicationContext, onlyNotifyOnChange = true)
+            }
+            handler.postDelayed(this, 90_000L)
+        }
+    }
 
     private val transientSystemPackages = setOf(
         "android",
@@ -29,11 +43,9 @@ class TileDeckAccessibilityService : AccessibilityService() {
         "com.google.android.documentsui",
         "com.android.providers.media",
         "com.android.providers.media.module",
-        "com.google.android.providers.media.module",
         "com.android.permissioncontroller",
-        "com.google.android.permissioncontroller",
         "com.android.intentresolver",
-        "com.google.android.gms",
+        "com.android.gms",
         "com.android.camera",
         "com.motorola.camera3"
     )
@@ -62,6 +74,8 @@ class TileDeckAccessibilityService : AccessibilityService() {
         }
         DynamicIslandController.attach(this)
         EdgeLightingController.attach(this)
+        handler.removeCallbacks(githubPollRunnable)
+        handler.postDelayed(githubPollRunnable, 20_000L)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -82,15 +96,12 @@ class TileDeckAccessibilityService : AccessibilityService() {
             val isIme = pkg.contains("inputmethod", true) || pkg.contains("keyboard", true) || pkg.contains("gboard", true) || pkg.contains("swiftkey", true)
             val locked = TilePrefs.getLockedPackages(applicationContext)
             when {
-                // Returning to currently unlocked app -> cancel any pending 3s relock timer
                 pkg == unlockedSessionPkg -> {
                     cancelRelockTimer()
                 }
-                // Transient file/photo picker, keyboard, or TileDeck itself -> keep current unlock alive
                 pkg in transientSystemPackages || isIme || pkg == packageName -> {
-                    // Do not clear unlockedSessionPkg
+                    // Keep current unlock alive
                 }
-                // Entered a locked app that is not unlocked -> launch isolated lock screen (with debounce)
                 pkg in locked -> {
                     cancelRelockTimer()
                     val now = System.currentTimeMillis()
@@ -108,7 +119,6 @@ class TileDeckAccessibilityService : AccessibilityService() {
                         startActivity(i)
                     }
                 }
-                // Left the unlocked app to another regular app -> wait 3 seconds before re-locking
                 unlockedSessionPkg != null -> {
                     scheduleRelockAfter3s()
                 }
@@ -131,6 +141,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() {
         cancelRelockTimer()
+        handler.removeCallbacks(githubPollRunnable)
         DynamicIslandController.detach()
         EdgeLightingController.detach()
         if (receiverRegistered) {

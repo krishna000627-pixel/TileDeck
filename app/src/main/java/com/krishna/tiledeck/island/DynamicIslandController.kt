@@ -37,16 +37,17 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * High-aesthetic Shima+ Dynamic Island engine for Moto G35 5G:
- * - Zero SYSTEM_ALERT_WINDOW (uses TYPE_ACCESSIBILITY_OVERLAY)
- * - Dual-pill Split / Detached Second Ball ("teardrop") beside the main pill
- * - Stretch Left / Stretch Right / Center expansion anchor modes
- * - Left Animated Waves + Right Audio Sign compact mode
- * - Live GitHub CI monitoring card, Media scrubber, Notifications, TurboPower Charging
+ * Shima+ Dynamic Island Engine v23 for Moto G35 5G:
+ * - Zero draw-over-apps permission (uses TYPE_ACCESSIBILITY_OVERLAY)
+ * - Strictly separates TEST/PREVIEW state from REAL live state (expanding a test always shows test data!)
+ * - Independent Second Ball / Teardrop expansion: tapping Main Pill expands Primary, tapping Second Ball expands Secondary
+ * - Strict 5-second auto-hide for transient alerts, GitHub CI updates, and test previews (never stuck for minutes!)
+ * - Stretch Left / Stretch Right / Center morphing + Left Waves / Right Audio Sign
  */
 object DynamicIslandController {
 
     private enum class IslandMode { COMPACT, BANNER_NOTIF, BANNER_CHARGE, BANNER_GITHUB, EXPANDED }
+    private enum class IslandSlot { MEDIA, NOTIF, CHARGE, GITHUB, SHIELD, QUICK }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val fluidInterpolator = PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f)
@@ -75,7 +76,7 @@ object DynamicIslandController {
     private var compactRightIcon: ImageView? = null
     private var compactRightText: TextView? = null
 
-    // Banner views (camera-safe top clearance)
+    // Banner views (26dp camera-safe top clearance)
     private var bannerContainer: LinearLayout? = null
     private var bannerIcon: ImageView? = null
     private var bannerTitle: TextView? = null
@@ -98,14 +99,22 @@ object DynamicIslandController {
     private var expControlsRow: LinearLayout? = null
 
     private var currentMode = IslandMode.COMPACT
+    private var currentExpandedSlot = IslandSlot.QUICK
+    private var currentPrimarySlot = IslandSlot.QUICK
+    private var currentSecondarySlot: IslandSlot? = null
+
     private var currentWidthPx = 0
     private var currentHeightPx = 0
     private var currentRadiusPx = 0f
     private var currentXPx = 0
     private var sizeAnimator: ValueAnimator? = null
     private var autoCollapseTask: Runnable? = null
+    private var githubExpireTask: Runnable? = null
+    private var notifExpireTask: Runnable? = null
+    private var testExpireTask: Runnable? = null
     private var touchDownY = 0f
 
+    // REAL Live State (never corrupted by test buttons!)
     private var liveMedia: IslandMediaState? = null
     private var liveNotif: IslandNotifState? = null
     private var liveGitHub: GitHubBuildState? = null
@@ -113,6 +122,16 @@ object DynamicIslandController {
     private var batteryPct = 100
     private var batteryMa = 0
     private var batteryTempC = 32.0
+
+    // ISOLATED Test / Preview State
+    private var isTestMode = false
+    private var testPrimarySlot = IslandSlot.MEDIA
+    private var testSecondarySlot: IslandSlot? = null
+    private var testMedia: IslandMediaState? = null
+    private var testNotif: IslandNotifState? = null
+    private var testGitHub: GitHubBuildState? = null
+    private var testChargePct = 78
+    private var testChargeMa = 2850
 
     fun attach(service: TileDeckAccessibilityService) {
         mainHandler.post {
@@ -165,8 +184,9 @@ object DynamicIslandController {
             val svc = serviceRef ?: return@post
             val cfg = DynamicIslandPrefs.load(svc)
             if (!cfg.enabled || !cfg.showCharging) return@post
+            clearTestModeInternal()
             showOrUpdate(svc)
-            showChargeBanner(svc, connected)
+            showChargeBanner(svc, connected, isPreview = false)
         }
     }
 
@@ -176,12 +196,12 @@ object DynamicIslandController {
             val svc = serviceRef ?: return@post
             val cfg = DynamicIslandPrefs.load(svc)
             if (!cfg.enabled || !cfg.showMedia) return@post
+            if (isTestMode) return@post // Do not overwrite active test preview!
             showOrUpdate(svc)
-            if (currentMode == IslandMode.EXPANDED) {
-                renderExpandedContent(svc)
+            if (currentMode == IslandMode.EXPANDED && currentExpandedSlot == IslandSlot.MEDIA) {
+                renderExpandedContent(svc, IslandSlot.MEDIA)
             } else if (currentMode == IslandMode.COMPACT) {
-                renderCompactContent(svc)
-                updateSecondBallVisibility(svc)
+                renderCompactAndSecondBall(svc)
             }
         }
     }
@@ -192,8 +212,10 @@ object DynamicIslandController {
             val svc = serviceRef ?: return@post
             val cfg = DynamicIslandPrefs.load(svc)
             if (!cfg.enabled || !cfg.showNotifications) return@post
+            clearTestModeInternal()
+            scheduleNotifExpire(svc, cfg.autoHideSec * 1000L + 1500L)
             showOrUpdate(svc)
-            showNotifBanner(svc, notif)
+            showNotifBanner(svc, notif, isPreview = false)
         }
     }
 
@@ -203,81 +225,125 @@ object DynamicIslandController {
             val svc = serviceRef ?: return@post
             val cfg = DynamicIslandPrefs.load(svc)
             if (!cfg.enabled) return@post
+            clearTestModeInternal()
+            // Strict 5-second auto-hide for completed/info GitHub updates so it NEVER lingers for minutes!
+            val hideMs = cfg.autoHideSec * 1000L
+            if (state.status != "in_progress") {
+                scheduleGitHubExpire(svc, hideMs + 500L)
+            } else {
+                cancelGitHubExpire()
+            }
             showOrUpdate(svc)
-            showGitHubBanner(svc, state)
+            showGitHubBanner(svc, state, isPreview = false)
         }
     }
 
     fun triggerTestEvent(context: Context, kind: String) {
         mainHandler.post {
             val svc = serviceRef ?: return@post
-            if (!DynamicIslandPrefs.load(svc).enabled) {
+            val cfg = DynamicIslandPrefs.load(svc)
+            if (!cfg.enabled) {
                 DynamicIslandPrefs.setEnabled(svc, true)
             }
+            val hideMs = cfg.autoHideSec * 1000L
+            isTestMode = true
+            cancelTestExpire()
             showOrUpdate(svc)
+
             when (kind) {
                 "music" -> {
-                    liveMedia = IslandMediaState(
+                    testMedia = IslandMediaState(
                         packageName = context.packageName,
                         appLabel = "Echo Music",
-                        title = "Midnight Drive",
+                        title = "Midnight Drive (Test)",
                         artist = "Synthwave Collective",
                         isPlaying = true,
                         art = null,
                         positionMs = 84_000L,
                         durationMs = 222_000L
                     )
-                    expandToCard(svc)
+                    testPrimarySlot = IslandSlot.MEDIA
+                    testSecondarySlot = null
+                    expandToCard(svc, IslandSlot.MEDIA)
+                    scheduleTestExpire(svc, hideMs + 4500L)
                 }
                 "dual" -> {
                     DynamicIslandPrefs.setSplitSecondBall(svc, true)
-                    liveMedia = IslandMediaState(
+                    testMedia = IslandMediaState(
                         packageName = context.packageName,
                         appLabel = "Echo Music",
-                        title = "Midnight Drive",
-                        artist = "Dual Split Active",
+                        title = "Midnight Drive (Test)",
+                        artist = "Main Pill Activity",
                         isPlaying = true,
                         art = null,
                         positionMs = 45_000L,
                         durationMs = 190_000L
                     )
-                    isCharging = true
-                    collapseToCompact(svc)
+                    val repo = cfg.githubRepo.ifBlank { "${cfg.githubUsername}/TileDeck" }
+                    testGitHub = GitHubBuildState(
+                        repo = repo,
+                        status = "in_progress",
+                        headline = "Build #23 Running (Test)",
+                        detail = "Tap 2nd Ball -> expands GitHub CI!",
+                        htmlUrl = "https://github.com/$repo/actions"
+                    )
+                    testPrimarySlot = IslandSlot.MEDIA
+                    testSecondarySlot = IslandSlot.GITHUB
+                    collapseToCompact(svc, keepTestAlive = true)
+                    // Auto-clear dual test after 12s so user has time to tap BOTH pills, then hides cleanly!
+                    scheduleTestExpire(svc, 12_000L)
                 }
                 "notif" -> {
                     val sample = IslandNotifState(
                         packageName = "org.telegram.messenger",
                         appLabel = "Telegram",
-                        title = "Krishna",
-                        text = "Shima+ Dynamic Island locked to Moto G35 cutout",
+                        title = "Krishna (Test)",
+                        text = "Tap to expand -> shows this test message, not real music",
                         contentIntent = null
                     )
-                    liveNotif = sample
-                    showNotifBanner(svc, sample)
+                    testNotif = sample
+                    testPrimarySlot = IslandSlot.NOTIF
+                    testSecondarySlot = null
+                    showNotifBanner(svc, sample, isPreview = true)
+                    scheduleTestExpire(svc, hideMs + 1000L)
                 }
                 "charge" -> {
-                    isCharging = true
-                    syncBatterySnapshot(svc)
-                    showChargeBanner(svc, true)
+                    testChargePct = 82
+                    testChargeMa = 2940
+                    testPrimarySlot = IslandSlot.CHARGE
+                    testSecondarySlot = null
+                    showChargeBanner(svc, connected = true, isPreview = true)
+                    scheduleTestExpire(svc, hideMs + 1000L)
                 }
                 "github" -> {
-                    val cfg = DynamicIslandPrefs.load(svc)
+                    val repo = cfg.githubRepo.ifBlank { "${cfg.githubUsername}/TileDeck" }
                     val sample = GitHubBuildState(
-                        repo = cfg.githubRepo.ifBlank { "krishna000627-pixel/TileDeck" },
+                        repo = repo,
                         status = "success",
-                        headline = "Build #22 Passed",
-                        detail = "Release APK signed & published on main",
-                        htmlUrl = "https://github.com/${cfg.githubRepo}"
+                        headline = "Build #23 Passed (Test)",
+                        detail = "Profile CI Monitor - auto-hides in ${cfg.autoHideSec}s",
+                        htmlUrl = "https://github.com/$repo/actions"
                     )
-                    liveGitHub = sample
-                    showGitHubBanner(svc, sample)
+                    testGitHub = sample
+                    testPrimarySlot = IslandSlot.GITHUB
+                    testSecondarySlot = null
+                    showGitHubBanner(svc, sample, isPreview = true)
+                    scheduleTestExpire(svc, hideMs + 500L)
                 }
             }
         }
     }
 
+    private fun clearTestModeInternal() {
+        cancelTestExpire()
+        isTestMode = false
+        testMedia = null
+        testNotif = null
+        testGitHub = null
+        testSecondarySlot = null
+    }
+
     private fun themeColors(theme: String): Triple<Int, Int, Int> {
-        // Triple(bgColor, strokeColor, accentColor)
         return when (theme) {
             "glass" -> Triple(Color.parseColor("#EB0B0F17"), Color.parseColor("#FF334155"), Color.parseColor("#FF38BDF8"))
             "emerald" -> Triple(Color.parseColor("#FF020806"), Color.parseColor("#FF14532D"), Color.parseColor("#FF34D399"))
@@ -285,6 +351,33 @@ object DynamicIslandController {
             "sunset" -> Triple(Color.parseColor("#FF0B0504"), Color.parseColor("#FF7C2D12"), Color.parseColor("#FFFB923C"))
             else -> Triple(Color.parseColor("#FF000000"), Color.parseColor("#FF1F2735"), Color.parseColor("#FF34D399"))
         }
+    }
+
+    private fun resolveSlots(svc: TileDeckAccessibilityService): Pair<IslandSlot, IslandSlot?> {
+        if (isTestMode) {
+            return testPrimarySlot to testSecondarySlot
+        }
+        val cfg = DynamicIslandPrefs.load(svc)
+        val active = mutableListOf<IslandSlot>()
+        if (cfg.showMedia && liveMedia?.isPlaying == true) active.add(IslandSlot.MEDIA)
+        if (cfg.githubEnabled && liveGitHub != null) active.add(IslandSlot.GITHUB)
+        if (cfg.showCharging && isCharging) active.add(IslandSlot.CHARGE)
+        if (cfg.showNotifications && liveNotif != null) active.add(IslandSlot.NOTIF)
+        if (TilePrefs.isAppLockArmed(svc) && cfg.compactStyle != "minimal") active.add(IslandSlot.SHIELD)
+
+        val primary = active.firstOrNull() ?: IslandSlot.QUICK
+        val secondary = if (cfg.splitSecondBall && active.size >= 2) active[1] else null
+        return primary to secondary
+    }
+
+    private fun hasContinuousOrActiveContent(svc: TileDeckAccessibilityService): Boolean {
+        if (isTestMode) return true
+        val cfg = DynamicIslandPrefs.load(svc)
+        return (cfg.showMedia && liveMedia?.isPlaying == true) ||
+            (cfg.showCharging && isCharging) ||
+            (cfg.githubEnabled && liveGitHub != null) ||
+            (cfg.showNotifications && liveNotif != null) ||
+            currentMode != IslandMode.COMPACT
     }
 
     private fun showOrUpdate(svc: TileDeckAccessibilityService) {
@@ -342,24 +435,17 @@ object DynamicIslandController {
             runCatching { wm.updateViewLayout(rootFrame, lp) }
         }
 
-        // Update waveform accent colors
         compactLeftEq?.setBarColor(accentCol)
         compactRightEq?.setBarColor(accentCol)
         expTopEq?.setBarColor(accentCol)
 
-        // Ensure secondary detached "second ball / teardrop" view exists
         ensureSecondBallView(svc, cfg, bgCol, strokeCol)
 
-        val hasLiveActivity = (cfg.showMedia && liveMedia?.isPlaying == true) ||
-            (cfg.showCharging && isCharging) ||
-            (cfg.githubEnabled && liveGitHub != null) ||
-            currentMode != IslandMode.COMPACT
-        val shouldHide = (cfg.hideInLandscape && isLandscape) || (cfg.hideWhenIdle && !hasLiveActivity)
+        val shouldHide = (cfg.hideInLandscape && isLandscape) || (cfg.hideWhenIdle && !hasContinuousOrActiveContent(svc))
         rootFrame?.visibility = if (shouldHide) View.GONE else View.VISIBLE
         if (currentMode == IslandMode.COMPACT) {
-            renderCompactContent(svc)
+            renderCompactAndSecondBall(svc)
         }
-        updateSecondBallVisibility(svc)
     }
 
     private fun ensureSecondBallView(svc: TileDeckAccessibilityService, cfg: IslandConfig, bgCol: Int, strokeCol: Int) {
@@ -386,7 +472,11 @@ object DynamicIslandController {
                 elevation = dp(svc, 12).toFloat()
                 clipToOutline = true
                 addView(icon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                setOnClickListener { expandToCard(svc) }
+                // Tapping Second Ball expands THE SECOND BALL'S OWN ACTIVITY!
+                setOnClickListener {
+                    val target = currentSecondarySlot ?: currentPrimarySlot
+                    expandToCard(svc, target)
+                }
             }
             val lp = WindowManager.LayoutParams(
                 ballSize,
@@ -422,37 +512,106 @@ object DynamicIslandController {
         }
     }
 
-    private fun updateSecondBallVisibility(svc: TileDeckAccessibilityService) {
+    private fun renderCompactAndSecondBall(svc: TileDeckAccessibilityService) {
         val cfg = DynamicIslandPrefs.load(svc)
-        val isLandscape = svc.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val (_, _, accentCol) = themeColors(cfg.islandTheme)
+        val (primary, secondary) = resolveSlots(svc)
+        currentPrimarySlot = primary
+        currentSecondarySlot = secondary
 
+        compactLeftEq?.setActive(false); compactLeftEq?.visibility = View.GONE
+        compactLeftIcon?.visibility = View.GONE
+        compactRightEq?.setActive(false); compactRightEq?.visibility = View.GONE
+        compactRightIcon?.visibility = View.GONE
+        compactRightText?.visibility = View.GONE
+
+        when (primary) {
+            IslandSlot.MEDIA -> {
+                val m = if (isTestMode) testMedia else liveMedia
+                if (cfg.compactStyle == "waves_audio") {
+                    compactLeftEq?.visibility = View.VISIBLE
+                    compactLeftEq?.setActive(true)
+                    compactRightIcon?.visibility = View.VISIBLE
+                    compactRightIcon?.setImageResource(R.drawable.ic_island_audio_sign)
+                    compactRightIcon?.setColorFilter(accentCol)
+                } else {
+                    compactLeftIcon?.visibility = View.VISIBLE
+                    if (m?.art != null) {
+                        compactLeftIcon?.setImageBitmap(m.art)
+                        compactLeftIcon?.clearColorFilter()
+                    } else {
+                        compactLeftIcon?.setImageResource(R.drawable.ic_island_music)
+                        compactLeftIcon?.setColorFilter(accentCol)
+                    }
+                    compactRightEq?.visibility = View.VISIBLE
+                    compactRightEq?.setActive(true)
+                }
+            }
+            IslandSlot.CHARGE -> {
+                val pct = if (isTestMode) testChargePct else batteryPct
+                compactLeftIcon?.visibility = View.VISIBLE
+                compactLeftIcon?.setImageResource(R.drawable.ic_island_bolt)
+                compactLeftIcon?.setColorFilter(Color.parseColor("#FF34D399"))
+                compactRightText?.visibility = View.VISIBLE
+                compactRightText?.text = "$pct%"
+                compactRightText?.setTextColor(Color.parseColor("#FF34D399"))
+            }
+            IslandSlot.GITHUB -> {
+                val gh = if (isTestMode) testGitHub else liveGitHub
+                compactLeftIcon?.visibility = View.VISIBLE
+                compactLeftIcon?.setImageResource(R.drawable.ic_island_github)
+                compactLeftIcon?.setColorFilter(accentCol)
+                compactRightIcon?.visibility = View.VISIBLE
+                val ok = gh?.status != "failure"
+                compactRightIcon?.setImageResource(if (ok) R.drawable.ic_island_check else R.drawable.ic_island_warning)
+                compactRightIcon?.setColorFilter(if (ok) Color.parseColor("#FF34D399") else Color.parseColor("#FFEF4444"))
+            }
+            IslandSlot.NOTIF -> {
+                compactLeftIcon?.visibility = View.VISIBLE
+                compactLeftIcon?.setImageResource(R.drawable.ic_island_bell)
+                compactLeftIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
+            }
+            IslandSlot.SHIELD -> {
+                compactLeftIcon?.visibility = View.VISIBLE
+                compactLeftIcon?.setImageResource(R.drawable.ic_island_shield)
+                compactLeftIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
+                compactRightText?.visibility = View.VISIBLE
+                compactRightText?.text = "ON"
+                compactRightText?.setTextColor(Color.parseColor("#FF60A5FA"))
+            }
+            IslandSlot.QUICK -> Unit
+        }
+
+        // Detached Second Ball strictly displays the DISTINCT secondary activity!
+        val isLandscape = svc.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val showBall = cfg.enabled && cfg.splitSecondBall &&
+            secondary != null &&
             currentMode == IslandMode.COMPACT &&
             !(cfg.hideInLandscape && isLandscape) &&
-            rootFrame?.visibility == View.VISIBLE &&
-            (liveMedia?.isPlaying == true || isCharging || liveGitHub != null || TilePrefs.isAppLockArmed(svc))
+            rootFrame?.visibility == View.VISIBLE
 
-        if (!showBall) {
+        if (!showBall || secondary == null) {
             secondBallFrame?.visibility = View.GONE
             return
         }
 
-        // Choose crisp vector SVG for the detached second ball (teardrop split)
-        when {
-            liveGitHub != null && cfg.githubEnabled -> {
+        when (secondary) {
+            IslandSlot.GITHUB -> {
+                val gh = if (isTestMode) testGitHub else liveGitHub
                 secondBallIcon?.setImageResource(R.drawable.ic_island_github)
-                secondBallIcon?.setColorFilter(
-                    if (liveGitHub?.status == "failure") Color.parseColor("#FFEF4444") else accentCol
-                )
+                secondBallIcon?.setColorFilter(if (gh?.status == "failure") Color.parseColor("#FFEF4444") else accentCol)
             }
-            liveMedia?.isPlaying == true -> {
+            IslandSlot.MEDIA -> {
                 secondBallIcon?.setImageResource(R.drawable.ic_island_audio_sign)
                 secondBallIcon?.setColorFilter(accentCol)
             }
-            isCharging -> {
+            IslandSlot.CHARGE -> {
                 secondBallIcon?.setImageResource(R.drawable.ic_island_bolt)
                 secondBallIcon?.setColorFilter(Color.parseColor("#FF34D399"))
+            }
+            IslandSlot.NOTIF -> {
+                secondBallIcon?.setImageResource(R.drawable.ic_island_bell)
+                secondBallIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
             }
             else -> {
                 secondBallIcon?.setImageResource(R.drawable.ic_island_shield)
@@ -478,7 +637,7 @@ object DynamicIslandController {
             setOnTouchListener { _, ev ->
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_OUTSIDE -> {
-                        if (currentMode != IslandMode.COMPACT) collapseToCompact(svc)
+                        if (currentMode != IslandMode.COMPACT) collapseToCompact(svc, keepTestAlive = isTestMode && testSecondarySlot != null)
                         false
                     }
                     MotionEvent.ACTION_DOWN -> {
@@ -488,7 +647,7 @@ object DynamicIslandController {
                     MotionEvent.ACTION_UP -> {
                         val dy = ev.rawY - touchDownY
                         if (dy < -dp(svc, 24) && currentMode != IslandMode.COMPACT) {
-                            collapseToCompact(svc)
+                            collapseToCompact(svc, keepTestAlive = isTestMode && testSecondarySlot != null)
                             true
                         } else false
                     }
@@ -497,13 +656,16 @@ object DynamicIslandController {
             }
             setOnClickListener {
                 when (currentMode) {
-                    IslandMode.COMPACT, IslandMode.BANNER_NOTIF, IslandMode.BANNER_CHARGE, IslandMode.BANNER_GITHUB -> expandToCard(svc)
-                    IslandMode.EXPANDED -> collapseToCompact(svc)
+                    IslandMode.COMPACT -> expandToCard(svc, currentPrimarySlot)
+                    IslandMode.BANNER_NOTIF -> expandToCard(svc, IslandSlot.NOTIF)
+                    IslandMode.BANNER_CHARGE -> expandToCard(svc, IslandSlot.CHARGE)
+                    IslandMode.BANNER_GITHUB -> expandToCard(svc, IslandSlot.GITHUB)
+                    IslandMode.EXPANDED -> collapseToCompact(svc, keepTestAlive = isTestMode && testSecondarySlot != null)
                 }
             }
         }
 
-        // 1. COMPACT ROW (Left Wing: Waves OR Album Art/Icon | 34dp Camera Hole | Right Wing: Audio Sign OR Waves OR %)
+        // 1. COMPACT ROW
         val cRow = LinearLayout(svc).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -543,7 +705,7 @@ object DynamicIslandController {
 
         cRow.addView(leftBox, LinearLayout.LayoutParams(dp(svc, 30), dp(svc, 20)))
         cRow.addView(View(svc), LinearLayout.LayoutParams(0, dp(svc, 1), 1f))
-        cRow.addView(View(svc), LinearLayout.LayoutParams(dp(svc, 34), dp(svc, 1))) // Moto G35 center camera hole
+        cRow.addView(View(svc), LinearLayout.LayoutParams(dp(svc, 34), dp(svc, 1)))
         cRow.addView(View(svc), LinearLayout.LayoutParams(0, dp(svc, 1), 1f))
         cRow.addView(rightBox, LinearLayout.LayoutParams(dp(svc, 32), dp(svc, 20)))
 
@@ -683,7 +845,7 @@ object DynamicIslandController {
         eTextCol.addView(eSub)
 
         val closeBtn = makeCircleIconBtn(svc, R.drawable.ic_island_close, 30, "#FF18202C", "#FF94A3B8") {
-            collapseToCompact(svc)
+            collapseToCompact(svc, keepTestAlive = false)
         }
         eBodyRow.addView(art, LinearLayout.LayoutParams(dp(svc, 50), dp(svc, 50)))
         eBodyRow.addView(eTextCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -754,69 +916,8 @@ object DynamicIslandController {
         rootFrame = frame
     }
 
-    private fun renderCompactContent(svc: TileDeckAccessibilityService) {
+    private fun showNotifBanner(svc: TileDeckAccessibilityService, notif: IslandNotifState, isPreview: Boolean) {
         val cfg = DynamicIslandPrefs.load(svc)
-        val (_, _, accentCol) = themeColors(cfg.islandTheme)
-        val m = liveMedia
-
-        compactLeftEq?.setActive(false); compactLeftEq?.visibility = View.GONE
-        compactLeftIcon?.visibility = View.GONE
-        compactRightEq?.setActive(false); compactRightEq?.visibility = View.GONE
-        compactRightIcon?.visibility = View.GONE
-        compactRightText?.visibility = View.GONE
-
-        when {
-            cfg.showMedia && m != null && m.isPlaying -> {
-                if (cfg.compactStyle == "waves_audio") {
-                    // Left Waves + Right Audio Sign (explicit user request!)
-                    compactLeftEq?.visibility = View.VISIBLE
-                    compactLeftEq?.setActive(true)
-                    compactRightIcon?.visibility = View.VISIBLE
-                    compactRightIcon?.setImageResource(R.drawable.ic_island_audio_sign)
-                    compactRightIcon?.setColorFilter(accentCol)
-                } else {
-                    // Album Art Left + Waves Right
-                    compactLeftIcon?.visibility = View.VISIBLE
-                    if (m.art != null) {
-                        compactLeftIcon?.setImageBitmap(m.art)
-                        compactLeftIcon?.clearColorFilter()
-                    } else {
-                        compactLeftIcon?.setImageResource(R.drawable.ic_island_music)
-                        compactLeftIcon?.setColorFilter(accentCol)
-                    }
-                    compactRightEq?.visibility = View.VISIBLE
-                    compactRightEq?.setActive(true)
-                }
-            }
-            cfg.showCharging && isCharging -> {
-                compactLeftIcon?.visibility = View.VISIBLE
-                compactLeftIcon?.setImageResource(R.drawable.ic_island_bolt)
-                compactLeftIcon?.setColorFilter(Color.parseColor("#FF34D399"))
-                compactRightText?.visibility = View.VISIBLE
-                compactRightText?.text = "$batteryPct%"
-                compactRightText?.setTextColor(Color.parseColor("#FF34D399"))
-            }
-            cfg.githubEnabled && liveGitHub != null -> {
-                compactLeftIcon?.visibility = View.VISIBLE
-                compactLeftIcon?.setImageResource(R.drawable.ic_island_github)
-                compactLeftIcon?.setColorFilter(accentCol)
-                compactRightIcon?.visibility = View.VISIBLE
-                val ok = liveGitHub?.status != "failure"
-                compactRightIcon?.setImageResource(if (ok) R.drawable.ic_island_check else R.drawable.ic_island_warning)
-                compactRightIcon?.setColorFilter(if (ok) Color.parseColor("#FF34D399") else Color.parseColor("#FFEF4444"))
-            }
-            TilePrefs.isAppLockArmed(svc) && cfg.compactStyle != "minimal" -> {
-                compactLeftIcon?.visibility = View.VISIBLE
-                compactLeftIcon?.setImageResource(R.drawable.ic_island_shield)
-                compactLeftIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
-                compactRightText?.visibility = View.VISIBLE
-                compactRightText?.text = "ON"
-                compactRightText?.setTextColor(Color.parseColor("#FF60A5FA"))
-            }
-        }
-    }
-
-    private fun showNotifBanner(svc: TileDeckAccessibilityService, notif: IslandNotifState) {
         currentMode = IslandMode.BANNER_NOTIF
         secondBallFrame?.visibility = View.GONE
         rootFrame?.visibility = View.VISIBLE
@@ -828,24 +929,28 @@ object DynamicIslandController {
         bannerProgressTrack?.visibility = View.GONE
         bannerTitle?.text = notif.title
         bannerSub?.text = notif.text
-        bannerBadge?.text = notif.appLabel
+        bannerBadge?.text = if (isPreview) "TEST" else notif.appLabel
         bannerBadge?.textSize = 10.5f
         bannerBadge?.setTextColor(Color.parseColor("#FF60A5FA"))
 
-        val appDrawable = runCatching { svc.packageManager.getApplicationIcon(notif.packageName) }.getOrNull()
+        val appDrawable = if (isPreview) null else runCatching { svc.packageManager.getApplicationIcon(notif.packageName) }.getOrNull()
         if (appDrawable != null) {
             bannerIcon?.clearColorFilter()
+            bannerIcon?.setPadding(0, 0, 0, 0)
             bannerIcon?.setImageDrawable(appDrawable)
         } else {
             bannerIcon?.setImageResource(R.drawable.ic_island_bell)
             bannerIcon?.setColorFilter(Color.parseColor("#FF60A5FA"))
+            val p = dp(svc, 8)
+            bannerIcon?.setPadding(p, p, p, p)
         }
 
         animateMorph(svc, dp(svc, 326), dp(svc, 80), dp(svc, 28).toFloat(), expanded = true)
-        scheduleAutoCollapse(svc, 4200L)
+        scheduleAutoCollapse(svc, cfg.autoHideSec * 1000L)
     }
 
-    private fun showChargeBanner(svc: TileDeckAccessibilityService, connected: Boolean) {
+    private fun showChargeBanner(svc: TileDeckAccessibilityService, connected: Boolean, isPreview: Boolean) {
+        val cfg = DynamicIslandPrefs.load(svc)
         currentMode = IslandMode.BANNER_CHARGE
         secondBallFrame?.visibility = View.GONE
         rootFrame?.visibility = View.VISIBLE
@@ -853,27 +958,34 @@ object DynamicIslandController {
         expandedCol?.visibility = View.GONE
         compactLeftEq?.setActive(false); compactRightEq?.setActive(false); expTopEq?.setActive(false)
 
+        val pct = if (isPreview) testChargePct else batteryPct
+        val ma = if (isPreview) testChargeMa else batteryMa
+
         bannerContainer?.visibility = View.VISIBLE
         bannerIcon?.setImageResource(R.drawable.ic_island_bolt)
         bannerIcon?.setColorFilter(if (connected) Color.parseColor("#FF34D399") else Color.parseColor("#FFF59E0B"))
-        bannerTitle?.text = if (connected) "TurboPower Charging" else "Charger Unplugged"
+        val p = dp(svc, 8)
+        bannerIcon?.setPadding(p, p, p, p)
+        bannerTitle?.text = if (isPreview) "TurboPower (Test)" else if (connected) "TurboPower Charging" else "Charger Unplugged"
         bannerSub?.text = if (connected) {
-            val maStr = if (batteryMa > 0) "${batteryMa} mA  |  " else ""
+            val maStr = if (ma > 0) "${ma} mA  |  " else ""
             "$maStr${String.format(Locale.US, "%.1f", batteryTempC)} C"
         } else "Running on battery"
-        bannerBadge?.text = "$batteryPct%"
+        bannerBadge?.text = "$pct%"
         bannerBadge?.textSize = 15f
         bannerBadge?.setTextColor(if (connected) Color.parseColor("#FF34D399") else Color.parseColor("#FFF59E0B"))
 
         bannerProgressTrack?.visibility = View.VISIBLE
-        val fillW = (dp(svc, 294) * (batteryPct / 100f)).roundToInt().coerceAtLeast(dp(svc, 8))
+        val fillW = (dp(svc, 294) * (pct / 100f)).roundToInt().coerceAtLeast(dp(svc, 8))
         bannerProgressFill?.layoutParams = FrameLayout.LayoutParams(fillW, dp(svc, 4))
+        bannerProgressFill?.requestLayout()
 
         animateMorph(svc, dp(svc, 326), dp(svc, 92), dp(svc, 28).toFloat(), expanded = true)
-        scheduleAutoCollapse(svc, 3800L)
+        scheduleAutoCollapse(svc, cfg.autoHideSec * 1000L)
     }
 
-    private fun showGitHubBanner(svc: TileDeckAccessibilityService, gh: GitHubBuildState) {
+    private fun showGitHubBanner(svc: TileDeckAccessibilityService, gh: GitHubBuildState, isPreview: Boolean) {
+        val cfg = DynamicIslandPrefs.load(svc)
         currentMode = IslandMode.BANNER_GITHUB
         secondBallFrame?.visibility = View.GONE
         rootFrame?.visibility = View.VISIBLE
@@ -891,41 +1003,51 @@ object DynamicIslandController {
         bannerProgressTrack?.visibility = View.GONE
         bannerIcon?.setImageResource(R.drawable.ic_island_github)
         bannerIcon?.setColorFilter(Color.parseColor(colHex))
+        val p = dp(svc, 8)
+        bannerIcon?.setPadding(p, p, p, p)
         bannerTitle?.text = gh.headline
         bannerSub?.text = "${gh.repo}  |  ${gh.detail}"
-        bannerBadge?.text = "CI"
-        bannerBadge?.textSize = 11.5f
+        bannerBadge?.text = if (isPreview) "TEST CI" else "CI"
+        bannerBadge?.textSize = 11f
         bannerBadge?.setTextColor(Color.parseColor(colHex))
 
         animateMorph(svc, dp(svc, 330), dp(svc, 82), dp(svc, 28).toFloat(), expanded = true)
-        scheduleAutoCollapse(svc, 4800L)
+        scheduleAutoCollapse(svc, cfg.autoHideSec * 1000L)
     }
 
-    private fun expandToCard(svc: TileDeckAccessibilityService) {
+    private fun expandToCard(svc: TileDeckAccessibilityService, requestedSlot: IslandSlot) {
+        val cfg = DynamicIslandPrefs.load(svc)
         currentMode = IslandMode.EXPANDED
+        currentExpandedSlot = requestedSlot
         secondBallFrame?.visibility = View.GONE
         rootFrame?.visibility = View.VISIBLE
         compactRow?.visibility = View.GONE
         bannerContainer?.visibility = View.GONE
         compactLeftEq?.setActive(false); compactRightEq?.setActive(false)
         expandedCol?.visibility = View.VISIBLE
-        val targetH = renderExpandedContent(svc)
+        val targetH = renderExpandedContent(svc, requestedSlot)
         animateMorph(svc, dp(svc, 344), dp(svc, targetH), dp(svc, 34).toFloat(), expanded = true)
-        scheduleAutoCollapse(svc, 9500L)
+        // Auto-collapse expanded card cleanly after autoHideSec + 4s
+        scheduleAutoCollapse(svc, (cfg.autoHideSec + 4) * 1000L)
     }
 
-    private fun renderExpandedContent(svc: TileDeckAccessibilityService): Int {
+    private fun renderExpandedContent(svc: TileDeckAccessibilityService, slot: IslandSlot): Int {
         val row = expControlsRow ?: return 164
         row.removeAllViews()
-        val m = liveMedia
-        val n = liveNotif
-        val gh = liveGitHub
-        val recentNotif = n != null && (System.currentTimeMillis() - n.timestampMs) < 18_000L
-        val recentGh = gh != null && (System.currentTimeMillis() - gh.timestampMs) < 25_000L
+        val previewTag = if (isTestMode) "  |  PREVIEW" else ""
 
-        return when {
-            recentGh && gh != null -> {
-                expTopSource?.text = "GITHUB ACTIONS"
+        // Helper to jump directly to the other slot when dual-activity is active
+        val otherSlot: IslandSlot? = when {
+            currentSecondarySlot != null && slot == currentPrimarySlot -> currentSecondarySlot
+            currentSecondarySlot != null && slot == currentSecondarySlot -> currentPrimarySlot
+            else -> null
+        }
+
+        return when (slot) {
+            IslandSlot.GITHUB -> {
+                val gh = (if (isTestMode) testGitHub else liveGitHub)
+                if (gh == null) return renderQuickFallback(svc, row)
+                expTopSource?.text = "GITHUB ACTIONS$previewTag"
                 expTopEq?.setActive(false); expTopEq?.visibility = View.INVISIBLE
                 expProgressGroup?.visibility = View.GONE
                 val ok = gh.status != "failure"
@@ -936,20 +1058,28 @@ object DynamicIslandController {
                 expTitle?.text = gh.headline
                 expSub?.text = "${gh.repo} - ${gh.detail}"
 
-                addWeightedPill(svc, row, "Open GitHub", "#FF10B981", "#FF022C22") {
+                addWeightedPill(svc, row, "Open Repo", "#FF10B981", "#FF022C22") {
                     runCatching {
                         val i = Intent(Intent.ACTION_VIEW, Uri.parse(gh.htmlUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         svc.startActivity(i)
                     }
-                    collapseToCompact(svc)
+                    collapseToCompact(svc, keepTestAlive = false)
                 }
-                addWeightedPill(svc, row, "Refresh", "#FF141B26", "#FFE2E8F0") {
-                    GitHubMonitor.fetchLatestNow(svc)
+                if (otherSlot != null) {
+                    addWeightedPill(svc, row, "Switch", "#FF1E293B", "#FF93C5FD") { expandToCard(svc, otherSlot) }
+                } else {
+                    addWeightedPill(svc, row, "Hide", "#FF141B26", "#FFE2E8F0") {
+                        liveGitHub = null
+                        collapseToCompact(svc, keepTestAlive = false)
+                    }
                 }
                 156
             }
-            m != null -> {
-                expTopSource?.text = m.appLabel.uppercase(Locale.US)
+
+            IslandSlot.MEDIA -> {
+                val m = if (isTestMode) testMedia else liveMedia
+                if (m == null) return renderQuickFallback(svc, row)
+                expTopSource?.text = "${m.appLabel.uppercase(Locale.US)}$previewTag"
                 expTopEq?.visibility = View.VISIBLE
                 expTopEq?.setActive(m.isPlaying)
                 expTitle?.text = m.title
@@ -972,39 +1102,58 @@ object DynamicIslandController {
                     val frac = (m.positionMs.toFloat() / m.durationMs.toFloat()).coerceIn(0.03f, 1f)
                     val fillW = (dp(svc, 224) * frac).roundToInt()
                     expProgressFill?.layoutParams = FrameLayout.LayoutParams(fillW, dp(svc, 4))
+                    expProgressFill?.requestLayout()
                 } else {
                     expProgressGroup?.visibility = View.GONE
                 }
 
                 row.addView(makeCircleIconBtn(svc, R.drawable.ic_island_prev, 40, "#FF141B26", "#FFE2E8F0") {
-                    TileDeckNotificationListener.instance?.skipPrev()
-                        ?: TileActionEngine.execute(svc, "media_prev", false)
-                }, LinearLayout.LayoutParams(dp(svc, 40), dp(svc, 40)).apply { marginEnd = dp(svc, 14) })
+                    if (!isTestMode) {
+                        TileDeckNotificationListener.instance?.skipPrev()
+                            ?: TileActionEngine.execute(svc, "media_prev", false)
+                    }
+                }, LinearLayout.LayoutParams(dp(svc, 40), dp(svc, 40)).apply { marginEnd = dp(svc, 12) })
 
                 val playIcon = if (m.isPlaying) R.drawable.ic_island_pause else R.drawable.ic_island_play
                 row.addView(makeCircleIconBtn(svc, playIcon, 46, "#FF10B981", "#FF022C22") {
-                    TileDeckNotificationListener.instance?.togglePlayPause()
-                        ?: TileActionEngine.execute(svc, "media_play_pause", false)
-                }, LinearLayout.LayoutParams(dp(svc, 46), dp(svc, 46)).apply { marginEnd = dp(svc, 14) })
+                    if (isTestMode) {
+                        testMedia = m.copy(isPlaying = !m.isPlaying)
+                        renderExpandedContent(svc, IslandSlot.MEDIA)
+                    } else {
+                        TileDeckNotificationListener.instance?.togglePlayPause()
+                            ?: TileActionEngine.execute(svc, "media_play_pause", false)
+                    }
+                }, LinearLayout.LayoutParams(dp(svc, 46), dp(svc, 46)).apply { marginEnd = dp(svc, 12) })
 
                 row.addView(makeCircleIconBtn(svc, R.drawable.ic_island_next, 40, "#FF141B26", "#FFE2E8F0") {
-                    TileDeckNotificationListener.instance?.skipNext()
-                        ?: TileActionEngine.execute(svc, "media_next", false)
-                }, LinearLayout.LayoutParams(dp(svc, 40), dp(svc, 40)).apply { marginEnd = dp(svc, 14) })
+                    if (!isTestMode) {
+                        TileDeckNotificationListener.instance?.skipNext()
+                            ?: TileActionEngine.execute(svc, "media_next", false)
+                    }
+                }, LinearLayout.LayoutParams(dp(svc, 40), dp(svc, 40)).apply { marginEnd = dp(svc, 12) })
 
-                row.addView(makePillTextBtn(svc, "Open", "#FF141B26", "#FF93C5FD") {
-                    TileDeckNotificationListener.instance?.openActivePlayer(svc)
-                    collapseToCompact(svc)
-                })
+                if (otherSlot != null) {
+                    row.addView(makePillTextBtn(svc, "2nd Ball", "#FF1E293B", "#FF93C5FD") {
+                        expandToCard(svc, otherSlot)
+                    })
+                } else {
+                    row.addView(makePillTextBtn(svc, "Open", "#FF141B26", "#FF93C5FD") {
+                        if (!isTestMode) TileDeckNotificationListener.instance?.openActivePlayer(svc)
+                        collapseToCompact(svc, keepTestAlive = false)
+                    })
+                }
                 if (m.durationMs > 0L) 182 else 158
             }
-            recentNotif && n != null -> {
-                expTopSource?.text = n.appLabel.uppercase(Locale.US)
+
+            IslandSlot.NOTIF -> {
+                val n = if (isTestMode) testNotif else liveNotif
+                if (n == null) return renderQuickFallback(svc, row)
+                expTopSource?.text = "${n.appLabel.uppercase(Locale.US)}$previewTag"
                 expTopEq?.setActive(false); expTopEq?.visibility = View.INVISIBLE
                 expProgressGroup?.visibility = View.GONE
                 expTitle?.text = n.title
                 expSub?.text = n.text
-                val appDrawable = runCatching { svc.packageManager.getApplicationIcon(n.packageName) }.getOrNull()
+                val appDrawable = if (isTestMode) null else runCatching { svc.packageManager.getApplicationIcon(n.packageName) }.getOrNull()
                 if (appDrawable != null) {
                     expArtView?.clearColorFilter()
                     expArtView?.setPadding(0, 0, 0, 0)
@@ -1016,65 +1165,130 @@ object DynamicIslandController {
                     expArtView?.setPadding(pad, pad, pad, pad)
                 }
                 addWeightedPill(svc, row, "Open ${n.appLabel}", "#FF10B981", "#FF022C22") {
-                    runCatching {
-                        n.contentIntent?.send() ?: svc.packageManager.getLaunchIntentForPackage(n.packageName)?.let {
-                            it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            svc.startActivity(it)
+                    if (!isTestMode) {
+                        runCatching {
+                            n.contentIntent?.send() ?: svc.packageManager.getLaunchIntentForPackage(n.packageName)?.let {
+                                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                svc.startActivity(it)
+                            }
                         }
                     }
-                    collapseToCompact(svc)
+                    collapseToCompact(svc, keepTestAlive = false)
                 }
                 addWeightedPill(svc, row, "Dismiss", "#FF141B26", "#FFCBD5E1") {
-                    liveNotif = null
-                    collapseToCompact(svc)
+                    if (!isTestMode) liveNotif = null
+                    collapseToCompact(svc, keepTestAlive = false)
                 }
                 156
             }
-            else -> {
-                syncBatterySnapshot(svc)
-                expTopSource?.text = "TILEDECK ISLAND"
+
+            IslandSlot.CHARGE -> {
+                if (!isTestMode) syncBatterySnapshot(svc)
+                val pct = if (isTestMode) testChargePct else batteryPct
+                val ma = if (isTestMode) testChargeMa else batteryMa
+                expTopSource?.text = "TURBOPOWER HUD$previewTag"
                 expTopEq?.setActive(false); expTopEq?.visibility = View.INVISIBLE
-                expProgressGroup?.visibility = View.GONE
                 expArtView?.setImageResource(R.drawable.ic_island_bolt)
                 expArtView?.setColorFilter(Color.parseColor("#FF34D399"))
                 val pad = dp(svc, 12)
                 expArtView?.setPadding(pad, pad, pad, pad)
-                expTitle?.text = "Moto G35 5G  |  $batteryPct%"
-                expSub?.text = if (isCharging) "Charging (${batteryMa} mA)" else "Quick Controls Ready"
+                expTitle?.text = "Battery $pct%  |  ${if (ma > 0) "${ma} mA" else "Charging"}"
+                expSub?.text = "Moto G35 5G  |  ${String.format(Locale.US, "%.1f", batteryTempC)} C"
 
-                addWeightedPill(svc, row, "Torch", "#FF141B26", "#FFE2E8F0") { TileActionEngine.execute(svc, "torch_toggle", false) }
-                addWeightedPill(svc, row, "Shot", "#FF141B26", "#FFE2E8F0") {
-                    collapseToCompact(svc)
-                    mainHandler.postDelayed({ svc.takeScreenshotNow() }, 280L)
+                expProgressGroup?.visibility = View.VISIBLE
+                expTimeStart?.text = "0%"
+                expTimeEnd?.text = "$pct%"
+                val fillW = (dp(svc, 224) * (pct / 100f)).roundToInt().coerceAtLeast(dp(svc, 8))
+                expProgressFill?.layoutParams = FrameLayout.LayoutParams(fillW, dp(svc, 4))
+                expProgressFill?.requestLayout()
+
+                if (otherSlot != null) {
+                    addWeightedPill(svc, row, "Switch Activity", "#FF1E293B", "#FF93C5FD") { expandToCard(svc, otherSlot) }
                 }
-                addWeightedPill(svc, row, "Lock", "#FF141B26", "#FFFCA5A5") {
-                    collapseToCompact(svc)
-                    svc.lockScreenNow()
+                addWeightedPill(svc, row, "Battery Saver", "#FF141B26", "#FFE2E8F0") {
+                    TileActionEngine.execute(svc, "battery_saver", false)
+                    collapseToCompact(svc, keepTestAlive = false)
                 }
+                178
+            }
+
+            IslandSlot.SHIELD -> {
                 val armed = TilePrefs.isAppLockArmed(svc)
-                addWeightedPill(svc, row, if (armed) "Shield ON" else "Shield", if (armed) "#FF10B981" else "#FF141B26", if (armed) "#FF022C22" else "#FFE2E8F0") {
+                expTopSource?.text = "APP LOCK SHIELD$previewTag"
+                expTopEq?.setActive(false); expTopEq?.visibility = View.INVISIBLE
+                expProgressGroup?.visibility = View.GONE
+                expArtView?.setImageResource(R.drawable.ic_island_shield)
+                expArtView?.setColorFilter(Color.parseColor("#FF60A5FA"))
+                val pad = dp(svc, 12)
+                expArtView?.setPadding(pad, pad, pad, pad)
+                expTitle?.text = if (armed) "App Lock Armed" else "App Lock Disarmed"
+                expSub?.text = "${TilePrefs.getLockedPackages(svc).size} protected apps  |  3s grace"
+
+                addWeightedPill(svc, row, if (armed) "Disarm" else "Arm Shield", if (armed) "#FFEF4444" else "#FF10B981", "#FFFFFFFF") {
                     TileActionEngine.execute(svc, "app_lock_toggle", false)
-                    renderExpandedContent(svc)
+                    renderExpandedContent(svc, IslandSlot.SHIELD)
+                }
+                if (otherSlot != null) {
+                    addWeightedPill(svc, row, "Switch", "#FF1E293B", "#FF93C5FD") { expandToCard(svc, otherSlot) }
                 }
                 154
             }
+
+            IslandSlot.QUICK -> renderQuickFallback(svc, row)
         }
     }
 
-    private fun collapseToCompact(svc: TileDeckAccessibilityService) {
+    private fun renderQuickFallback(svc: TileDeckAccessibilityService, row: LinearLayout): Int {
+        syncBatterySnapshot(svc)
+        expTopSource?.text = "TILEDECK ISLAND"
+        expTopEq?.setActive(false); expTopEq?.visibility = View.INVISIBLE
+        expProgressGroup?.visibility = View.GONE
+        expArtView?.setImageResource(R.drawable.ic_island_bolt)
+        expArtView?.setColorFilter(Color.parseColor("#FF34D399"))
+        val pad = dp(svc, 12)
+        expArtView?.setPadding(pad, pad, pad, pad)
+        expTitle?.text = "Moto G35 5G  |  $batteryPct%"
+        expSub?.text = if (isCharging) "Charging (${batteryMa} mA)" else "Quick Controls Ready"
+
+        addWeightedPill(svc, row, "Torch", "#FF141B26", "#FFE2E8F0") { TileActionEngine.execute(svc, "torch_toggle", false) }
+        addWeightedPill(svc, row, "Shot", "#FF141B26", "#FFE2E8F0") {
+            collapseToCompact(svc, keepTestAlive = false)
+            mainHandler.postDelayed({ svc.takeScreenshotNow() }, 280L)
+        }
+        addWeightedPill(svc, row, "Lock", "#FF141B26", "#FFFCA5A5") {
+            collapseToCompact(svc, keepTestAlive = false)
+            svc.lockScreenNow()
+        }
+        val armed = TilePrefs.isAppLockArmed(svc)
+        addWeightedPill(svc, row, if (armed) "Shield ON" else "Shield", if (armed) "#FF10B981" else "#FF141B26", if (armed) "#FF022C22" else "#FFE2E8F0") {
+            TileActionEngine.execute(svc, "app_lock_toggle", false)
+            renderExpandedContent(svc, IslandSlot.QUICK)
+        }
+        154
+    }
+
+    private fun collapseToCompact(svc: TileDeckAccessibilityService, keepTestAlive: Boolean = false) {
         cancelAutoCollapse()
+        if (!keepTestAlive && isTestMode) {
+            clearTestModeInternal()
+        }
         currentMode = IslandMode.COMPACT
         bannerContainer?.visibility = View.GONE
         expandedCol?.visibility = View.GONE
         expTopEq?.setActive(false)
         compactRow?.visibility = View.VISIBLE
-        renderCompactContent(svc)
+        renderCompactAndSecondBall(svc)
         val cfg = DynamicIslandPrefs.load(svc)
         animateMorph(svc, dp(svc, cfg.collapsedWidthDp), dp(svc, cfg.pillHeightDp), dp(svc, cfg.pillHeightDp) / 2f, expanded = false)
-        mainHandler.postDelayed({ updateSecondBallVisibility(svc) }, 220L)
-        if (cfg.hideWhenIdle && !(cfg.showMedia && liveMedia?.isPlaying == true) && !(cfg.showCharging && isCharging)) {
+        mainHandler.postDelayed({
+            if (currentMode == IslandMode.COMPACT) {
+                renderCompactAndSecondBall(svc)
+            }
+        }, 220L)
+
+        if (cfg.hideWhenIdle && !hasContinuousOrActiveContent(svc)) {
             mainHandler.postDelayed({
-                if (currentMode == IslandMode.COMPACT) {
+                if (currentMode == IslandMode.COMPACT && !hasContinuousOrActiveContent(svc)) {
                     rootFrame?.visibility = View.GONE
                     secondBallFrame?.visibility = View.GONE
                 }
@@ -1094,7 +1308,6 @@ object DynamicIslandController {
         val startR = currentRadiusPx
         val startX = currentXPx
 
-        // Stretch Left / Stretch Right / Center anchor calculation
         val baseX = dp(svc, cfg.offsetXDp)
         val stretchShift = if (expanded) {
             when (cfg.stretchMode) {
@@ -1130,7 +1343,7 @@ object DynamicIslandController {
 
     private fun scheduleAutoCollapse(svc: TileDeckAccessibilityService, delayMs: Long) {
         cancelAutoCollapse()
-        val task = Runnable { collapseToCompact(svc) }
+        val task = Runnable { collapseToCompact(svc, keepTestAlive = false) }
         autoCollapseTask = task
         mainHandler.postDelayed(task, delayMs)
     }
@@ -1140,8 +1353,69 @@ object DynamicIslandController {
         autoCollapseTask = null
     }
 
+    private fun scheduleGitHubExpire(svc: TileDeckAccessibilityService, delayMs: Long) {
+        cancelGitHubExpire()
+        val task = Runnable {
+            if (currentMode == IslandMode.EXPANDED && currentExpandedSlot == IslandSlot.GITHUB) {
+                // User is actively reading it; retry after 5s
+                scheduleGitHubExpire(svc, 5000L)
+                return@Runnable
+            }
+            liveGitHub = null
+            if (currentMode == IslandMode.COMPACT) {
+                showOrUpdate(svc)
+            }
+        }
+        githubExpireTask = task
+        mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun cancelGitHubExpire() {
+        githubExpireTask?.let { mainHandler.removeCallbacks(it) }
+        githubExpireTask = null
+    }
+
+    private fun scheduleNotifExpire(svc: TileDeckAccessibilityService, delayMs: Long) {
+        notifExpireTask?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            if (currentMode == IslandMode.EXPANDED && currentExpandedSlot == IslandSlot.NOTIF) {
+                scheduleNotifExpire(svc, 5000L)
+                return@Runnable
+            }
+            liveNotif = null
+            if (currentMode == IslandMode.COMPACT) {
+                showOrUpdate(svc)
+            }
+        }
+        notifExpireTask = task
+        mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun scheduleTestExpire(svc: TileDeckAccessibilityService, delayMs: Long) {
+        cancelTestExpire()
+        val task = Runnable {
+            clearTestModeInternal()
+            if (currentMode != IslandMode.COMPACT) {
+                collapseToCompact(svc, keepTestAlive = false)
+            } else {
+                showOrUpdate(svc)
+            }
+        }
+        testExpireTask = task
+        mainHandler.postDelayed(task, delayMs)
+    }
+
+    private fun cancelTestExpire() {
+        testExpireTask?.let { mainHandler.removeCallbacks(it) }
+        testExpireTask = null
+    }
+
     private fun removeViewsInternal() {
         cancelAutoCollapse()
+        cancelGitHubExpire()
+        cancelTestExpire()
+        notifExpireTask?.let { mainHandler.removeCallbacks(it) }
+        notifExpireTask = null
         sizeAnimator?.cancel()
         compactLeftEq?.setActive(false); compactRightEq?.setActive(false); expTopEq?.setActive(false)
         val wm = windowManager

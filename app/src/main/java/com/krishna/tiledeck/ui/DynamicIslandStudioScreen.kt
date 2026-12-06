@@ -26,8 +26,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.krishna.tiledeck.R
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.essentials.EdgeLightingController
@@ -49,15 +53,37 @@ private enum class IslandSubPage(val label: String, val iconRes: Int) {
 @Composable
 fun DynamicIslandStudioScreen() {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var subPage by remember { mutableStateOf(IslandSubPage.LIVE) }
+    var resumeTick by remember { mutableIntStateOf(0) }
     var cfg by remember { mutableStateOf(DynamicIslandPrefs.load(context)) }
     var ess by remember { mutableStateOf(EssentialsPrefs.load(context)) }
+    var profileRepos by remember { mutableStateOf(DynamicIslandPrefs.getCachedProfileRepos(context)) }
+    var repoFilter by remember { mutableStateOf("") }
     var calibStatus by remember { mutableStateOf("Moto G35 5G  |  1080x2400 Center Cutout") }
-    var ghStatus by remember { mutableStateOf(GitHubMonitor.lastState?.let { "${it.headline} (${it.repo})" } ?: "Ready to monitor GitHub Actions") }
+    var ghStatus by remember {
+        mutableStateOf(
+            GitHubMonitor.lastState?.let { "${it.headline} (${it.repo})" }
+                ?: "Ready to monitor all repos on @${cfg.githubUsername}"
+        )
+    }
 
-    val a11yReady = TileDeckAccessibilityService.instance != null
-    val notifReady = TileDeckNotificationListener.isEnabled(context)
-    val secureReady = TileActionEngine.hasWriteSecureSettings(context)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                cfg = DynamicIslandPrefs.load(context)
+                ess = EssentialsPrefs.load(context)
+                profileRepos = DynamicIslandPrefs.getCachedProfileRepos(context)
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val a11yReady = remember(resumeTick) { TileDeckAccessibilityService.instance != null }
+    val notifReady = remember(resumeTick) { TileDeckNotificationListener.isEnabled(context) }
+    val secureReady = remember(resumeTick) { TileActionEngine.hasWriteSecureSettings(context) }
 
     val obsidianBg = Color(0xFF04060A)
     val glassSurface = Color(0xFF0D1119)
@@ -110,7 +136,7 @@ fun DynamicIslandStudioScreen() {
 
         Spacer(Modifier.height(12.dp))
 
-        // Live Aesthetic Pill Preview Mockup (reflects theme, second ball, and waves/audio sign!)
+        // Live Aesthetic Pill Preview Mockup
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -120,7 +146,6 @@ fun DynamicIslandStudioScreen() {
             contentAlignment = Alignment.Center
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Main Pill
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = Color.Black,
@@ -138,7 +163,6 @@ fun DynamicIslandStudioScreen() {
                             tint = accent,
                             modifier = Modifier.size(16.dp)
                         )
-                        // Moto G35 camera lens dot
                         Box(
                             modifier = Modifier
                                 .size(14.dp)
@@ -153,7 +177,6 @@ fun DynamicIslandStudioScreen() {
                         )
                     }
                 }
-                // Secondary Detached "Second Ball / Teardrop"
                 if (cfg.splitSecondBall) {
                     Surface(
                         shape = CircleShape,
@@ -163,7 +186,7 @@ fun DynamicIslandStudioScreen() {
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                painter = painterResource(if (cfg.githubEnabled) R.drawable.ic_island_github else R.drawable.ic_island_audio_sign),
+                                painter = painterResource(if (cfg.githubEnabled) R.drawable.ic_island_github else R.drawable.ic_island_bolt),
                                 contentDescription = null,
                                 tint = accent,
                                 modifier = Modifier.size(16.dp)
@@ -227,7 +250,8 @@ fun DynamicIslandStudioScreen() {
                 when (page) {
                     IslandSubPage.LIVE -> {
                         StudioCard(glassSurface, hairline) {
-                            Text("LIVE MORPH TRIGGERS", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                            Text("LIVE MORPH TRIGGERS (ISOLATED TEST DATA)", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                            Text("Expanding any test pill shows preview data, never real media. Tap 2nd Ball independently in Dual mode.", fontSize = 11.sp, color = Color(0xFF94A3B8))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 StudioPillBtn("Music", R.drawable.ic_island_music, accent, Modifier.weight(1f)) {
                                     DynamicIslandController.triggerTestEvent(context, "music"); syncIsland()
@@ -266,10 +290,16 @@ fun DynamicIslandStudioScreen() {
                         }
 
                         StudioCard(glassSurface, hairline) {
-                            Text("ACTIVE MODULES", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                            Text("ACTIVE MODULES & AUTO-HIDE", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
                             if (!notifReady) {
                                 Text("Enable Notification Access in Perms for Echo/YT/Amazon Music & Telegram.", fontSize = 11.5.sp, color = Color(0xFFF59E0B))
                             }
+                            Text("Auto-Hide Alerts & CI After: ${cfg.autoHideSec} sec", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = Color(0xFFCBD5E1))
+                            Slider(
+                                value = cfg.autoHideSec.toFloat(),
+                                onValueChange = { DynamicIslandPrefs.setAutoHideSec(context, it.toInt()); syncIsland() },
+                                valueRange = 3f..15f
+                            )
                             StudioSwitch("Live Media Player & Scrubber", cfg.showMedia) { DynamicIslandPrefs.setShowMedia(context, it); syncIsland() }
                             StudioSwitch("Notification Banners", cfg.showNotifications) { DynamicIslandPrefs.setShowNotifications(context, it); syncIsland() }
                             StudioSwitch("TurboPower Charging HUD", cfg.showCharging) { DynamicIslandPrefs.setShowCharging(context, it); syncIsland() }
@@ -377,22 +407,97 @@ fun DynamicIslandStudioScreen() {
 
                     IslandSubPage.PLUGINS -> {
                         StudioCard(glassSurface, hairline) {
-                            Text("GITHUB REPO & CI MONITOR", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
-                            StudioSwitch("Show GitHub Actions Builds in Island", cfg.githubEnabled) {
+                            Text("GITHUB PROFILE REPO MANAGER", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = accent)
+                            StudioSwitch("Live GitHub CI Alerts (Auto-Hide ${cfg.autoHideSec}s)", cfg.githubEnabled) {
                                 DynamicIslandPrefs.setGitHubEnabled(context, it); syncIsland()
                             }
-                            Text("Repo: ${cfg.githubRepo}", fontSize = 12.sp, fontFamily = FontFamily.Monospace, color = Color(0xFF94A3B8))
+                            StudioSwitch("Watch All Profile Repos (@${cfg.githubUsername})", cfg.githubWatchAll) {
+                                DynamicIslandPrefs.setGitHubWatchAll(context, it); syncIsland()
+                            }
                             Text(ghStatus, fontSize = 12.sp, color = Color.White)
-                            Button(
-                                onClick = {
-                                    ghStatus = "Checking GitHub Actions..."
-                                    GitHubMonitor.fetchLatestNow(context) { st ->
-                                        ghStatus = "${st.headline} - ${st.detail}"
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = {
+                                        ghStatus = "Syncing repos for @${cfg.githubUsername}..."
+                                        GitHubMonitor.fetchProfileRepos(context) { repos, err ->
+                                            profileRepos = repos
+                                            ghStatus = if (err != null) "Sync issue: $err"
+                                            else "Loaded ${repos.size} repos from profile"
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF02130D)),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                ) { Text("Sync Profile Repos", fontSize = 11.5.sp, fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        ghStatus = "Scanning profile CI runs..."
+                                        GitHubMonitor.fetchLatestNow(context) { st ->
+                                            ghStatus = "${st.headline} (${st.repo.substringAfter("/")})"
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                                ) { Text("Check CI Now", fontSize = 11.5.sp) }
+                            }
+
+                            if (profileRepos.isNotEmpty()) {
+                                OutlinedTextField(
+                                    value = repoFilter,
+                                    onValueChange = { repoFilter = it },
+                                    placeholder = { Text("Filter ${profileRepos.size} profile repos...", fontSize = 12.sp) },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                val shownRepos = profileRepos.filter {
+                                    repoFilter.isBlank() || it.name.contains(repoFilter, true)
+                                }.take(15)
+                                shownRepos.forEach { repo ->
+                                    val selected = cfg.githubWatchAll || repo.fullName in cfg.githubSelectedRepos
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF111723),
+                                        border = BorderStroke(1.dp, if (selected) accent.copy(alpha = 0.45f) else hairline),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(repo.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    "${if (repo.isPrivate) "PRIVATE" else "PUBLIC"} | ${repo.defaultBranch}",
+                                                    fontSize = 10.sp,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    color = accent
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    ghStatus = "Checking ${repo.name}..."
+                                                    GitHubMonitor.checkSingleRepo(context, repo.fullName) { st ->
+                                                        ghStatus = "${st.headline} (${repo.name})"
+                                                    }
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) { Text("CI", fontSize = 11.sp, color = accent) }
+                                            if (!cfg.githubWatchAll) {
+                                                Switch(
+                                                    checked = repo.fullName in cfg.githubSelectedRepos,
+                                                    onCheckedChange = { on ->
+                                                        DynamicIslandPrefs.toggleGitHubSelectedRepo(context, repo.fullName, on)
+                                                        syncIsland()
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
-                                },
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color(0xFF02130D))
-                            ) { Text("Check GitHub CI Now", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            } else {
+                                Text("Tap 'Sync Profile Repos' (or connect PAT in Perms tab) to manage all repos on your profile.", fontSize = 11.5.sp, color = Color(0xFF94A3B8))
+                            }
                         }
 
                         StudioCard(glassSurface, hairline) {

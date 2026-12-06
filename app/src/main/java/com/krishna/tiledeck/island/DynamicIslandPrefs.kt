@@ -3,7 +3,18 @@ package com.krishna.tiledeck.island
 import android.content.Context
 import android.os.Build
 import android.view.WindowManager
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.roundToInt
+
+data class GitHubRepoItem(
+    val fullName: String,
+    val name: String,
+    val isPrivate: Boolean,
+    val defaultBranch: String,
+    val pushedAt: String,
+    val stars: Int
+)
 
 data class IslandConfig(
     val enabled: Boolean,
@@ -16,13 +27,17 @@ data class IslandConfig(
     val showCharging: Boolean,
     val hideInLandscape: Boolean,
     val hideWhenIdle: Boolean,
+    val autoHideSec: Int,               // Auto-hide transient alerts/GitHub/previews (default 5s)
     val splitSecondBall: Boolean,       // Detached teardrop/second bubble beside main pill
     val stretchMode: String,            // "center", "left", "right"
-    val compactStyle: String,           // "waves_audio", "art_waves", "telemetry", "minimal"
+    val compactStyle: String,           // "waves_audio", "art_waves", "minimal"
     val islandTheme: String,            // "obsidian", "glass", "emerald", "cyber", "sunset"
     val githubEnabled: Boolean,
-    val githubRepo: String,             // e.g. "krishna000627-pixel/TileDeck"
-    val githubToken: String             // Optional PAT for private repos / 5000 req/hr
+    val githubUsername: String,         // Profile username e.g. "krishna000627-pixel"
+    val githubRepo: String,             // Legacy/pinned primary repo
+    val githubToken: String,            // Optional PAT for private repos + 5000 req/hr
+    val githubWatchAll: Boolean,        // Monitor all recently pushed repos on profile
+    val githubSelectedRepos: Set<String>
 )
 
 object DynamicIslandPrefs {
@@ -39,6 +54,8 @@ object DynamicIslandPrefs {
 
     fun load(context: Context): IslandConfig {
         val p = prefs(context)
+        val savedRepo = p.getString("github_repo", "krishna000627-pixel/TileDeck") ?: "krishna000627-pixel/TileDeck"
+        val defaultUser = savedRepo.substringBefore("/").ifBlank { "krishna000627-pixel" }
         return IslandConfig(
             enabled = p.getBoolean("enabled", false),
             offsetYDp = p.getInt("offset_y_dp", MOTO_G35_Y_DP),
@@ -50,13 +67,17 @@ object DynamicIslandPrefs {
             showCharging = p.getBoolean("show_charging", true),
             hideInLandscape = p.getBoolean("hide_landscape", true),
             hideWhenIdle = p.getBoolean("hide_idle", false),
+            autoHideSec = p.getInt("auto_hide_sec", 5).coerceIn(3, 15),
             splitSecondBall = p.getBoolean("split_second_ball", true),
             stretchMode = p.getString("stretch_mode", "center") ?: "center",
             compactStyle = p.getString("compact_style", "waves_audio") ?: "waves_audio",
             islandTheme = p.getString("island_theme", "obsidian") ?: "obsidian",
             githubEnabled = p.getBoolean("github_enabled", false),
-            githubRepo = p.getString("github_repo", "krishna000627-pixel/TileDeck") ?: "krishna000627-pixel/TileDeck",
-            githubToken = p.getString("github_token", "") ?: ""
+            githubUsername = p.getString("github_username", defaultUser) ?: defaultUser,
+            githubRepo = savedRepo,
+            githubToken = p.getString("github_token", "") ?: "",
+            githubWatchAll = p.getBoolean("github_watch_all", true),
+            githubSelectedRepos = p.getStringSet("github_selected_repos", emptySet())?.toSet() ?: emptySet()
         )
     }
 
@@ -70,17 +91,66 @@ object DynamicIslandPrefs {
     fun setShowCharging(context: Context, value: Boolean) = prefs(context).edit().putBoolean("show_charging", value).apply()
     fun setHideInLandscape(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_landscape", value).apply()
     fun setHideWhenIdle(context: Context, value: Boolean) = prefs(context).edit().putBoolean("hide_idle", value).apply()
+    fun setAutoHideSec(context: Context, value: Int) = prefs(context).edit().putInt("auto_hide_sec", value.coerceIn(3, 15)).apply()
     fun setSplitSecondBall(context: Context, value: Boolean) = prefs(context).edit().putBoolean("split_second_ball", value).apply()
     fun setStretchMode(context: Context, value: String) = prefs(context).edit().putString("stretch_mode", value).apply()
     fun setCompactStyle(context: Context, value: String) = prefs(context).edit().putString("compact_style", value).apply()
     fun setIslandTheme(context: Context, value: String) = prefs(context).edit().putString("island_theme", value).apply()
     fun setGitHubEnabled(context: Context, value: Boolean) = prefs(context).edit().putBoolean("github_enabled", value).apply()
+    fun setGitHubUsername(context: Context, value: String) = prefs(context).edit().putString("github_username", value.trim().removePrefix("@")).apply()
     fun setGitHubRepo(context: Context, value: String) = prefs(context).edit().putString("github_repo", value.trim()).apply()
     fun setGitHubToken(context: Context, value: String) = prefs(context).edit().putString("github_token", value.trim()).apply()
+    fun setGitHubWatchAll(context: Context, value: Boolean) = prefs(context).edit().putBoolean("github_watch_all", value).apply()
+
+    fun toggleGitHubSelectedRepo(context: Context, fullName: String, selected: Boolean): Set<String> {
+        val current = load(context).githubSelectedRepos.toMutableSet()
+        if (selected) current.add(fullName) else current.remove(fullName)
+        prefs(context).edit().putStringSet("github_selected_repos", current).apply()
+        return current
+    }
+
+    fun saveCachedProfileRepos(context: Context, repos: List<GitHubRepoItem>) {
+        val arr = JSONArray()
+        repos.forEach { r ->
+            arr.put(
+                JSONObject().apply {
+                    put("fullName", r.fullName)
+                    put("name", r.name)
+                    put("isPrivate", r.isPrivate)
+                    put("defaultBranch", r.defaultBranch)
+                    put("pushedAt", r.pushedAt)
+                    put("stars", r.stars)
+                }
+            )
+        }
+        prefs(context).edit().putString("github_cached_repos", arr.toString()).apply()
+    }
+
+    fun getCachedProfileRepos(context: Context): List<GitHubRepoItem> {
+        val raw = prefs(context).getString("github_cached_repos", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        GitHubRepoItem(
+                            fullName = o.optString("fullName"),
+                            name = o.optString("name"),
+                            isPrivate = o.optBoolean("isPrivate", false),
+                            defaultBranch = o.optString("defaultBranch", "main"),
+                            pushedAt = o.optString("pushedAt", ""),
+                            stars = o.optInt("stars", 0)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 
     fun isGitHubConfigured(context: Context): Boolean {
         val c = load(context)
-        return c.githubToken.isNotBlank() && c.githubRepo.contains("/")
+        return c.githubToken.isNotBlank() || (c.githubEnabled && c.githubUsername.isNotBlank())
     }
 
     fun resetMotoG35Preset(context: Context) {

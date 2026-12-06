@@ -75,6 +75,9 @@ import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.island.TileDeckNotificationListener
 import com.krishna.tiledeck.tiles.TileActionEngine
 import com.krishna.tiledeck.tiles.TileExecutionResult
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 
 sealed interface PageRoute {
@@ -304,7 +307,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v22.0 | 124 TILES + SHIMA+ ISLAND",
+            meta = "v23.0 | 124 TILES + SHIMA+ ISLAND",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -556,7 +559,16 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Assign App for Slot $slotNum", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text(if (assigned.isBlank()) "Currently unassigned" else "Assigned: $assigned", fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
-                    launchables.take(16).forEach { (label, pkg) ->
+                    var appQuery by remember { mutableStateOf("") }
+                    OutlinedTextField(
+                        value = appQuery,
+                        onValueChange = { appQuery = it },
+                        placeholder = { Text("Search installed apps...", fontSize = 12.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    launchables.filter { appQuery.isBlank() || it.first.contains(appQuery, true) || it.second.contains(appQuery, true) }.take(24).forEach { (label, pkg) ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable {
                                 TilePrefs.setCustomAppSlot(context, slotNum, pkg)
@@ -596,10 +608,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v22.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v23.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v22.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v23.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -970,7 +982,15 @@ private fun AppLockPage(onBack: () -> Unit) {
 @Composable
 private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val a11y = remember(tick) { TileDeckAccessibilityService.instance != null }
     val write = remember(tick) { Settings.System.canWrite(context) }
     val dnd = remember(tick) { (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).isNotificationPolicyAccessGranted }
@@ -995,7 +1015,7 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
     val ghConfigured = remember(tick) { DynamicIslandPrefs.isGitHubConfigured(context) }
     var expandGitHub by remember(ghConfigured) { mutableStateOf(!ghConfigured) }
 
-    var repoInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubRepo) }
+    var userInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubUsername) }
     var tokenInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubToken) }
 
     val pkg = context.packageName
@@ -1091,10 +1111,10 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("GitHub Repo Access", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("GitHub Profile & Repo Access", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    if (ghConfigured) "Monitoring ${DynamicIslandPrefs.load(context).githubRepo} in Dynamic Island"
-                                    else "Connect GitHub PAT & repo for live CI build status in Island",
+                                    if (ghConfigured) "Profile @${DynamicIslandPrefs.load(context).githubUsername} connected (all repos managed in Island -> Plugins)"
+                                    else "Connect GitHub username + optional PAT to manage all repos on your profile",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
@@ -1108,34 +1128,39 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
                         }
                         if (expandGitHub) {
                             OutlinedTextField(
-                                value = repoInput,
-                                onValueChange = { repoInput = it },
-                                label = { Text("Repository (owner/repo)", fontSize = 11.5.sp) },
+                                value = userInput,
+                                onValueChange = { userInput = it },
+                                label = { Text("GitHub Username (e.g. krishna000627-pixel)", fontSize = 11.5.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             OutlinedTextField(
                                 value = tokenInput,
                                 onValueChange = { tokenInput = it },
-                                label = { Text("GitHub Personal Access Token (ghp_...)", fontSize = 11.5.sp) },
+                                label = { Text("Personal Access Token (ghp_... for private repos)", fontSize = 11.5.sp) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = {
-                                        DynamicIslandPrefs.setGitHubRepo(context, repoInput)
-                                        DynamicIslandPrefs.setGitHubToken(context, tokenInput)
+                                        val cleanUser = userInput.trim().removePrefix("@")
+                                        DynamicIslandPrefs.setGitHubUsername(context, cleanUser)
+                                        DynamicIslandPrefs.setGitHubToken(context, tokenInput.trim())
                                         DynamicIslandPrefs.setGitHubEnabled(context, true)
-                                        GitHubMonitor.fetchLatestNow(context)
+                                        DynamicIslandPrefs.setGitHubWatchAll(context, true)
+                                        GitHubMonitor.fetchProfileRepos(context) { repos, err ->
+                                            val msg = if (err != null) "Saved ($err)" else "Connected! Loaded ${repos.size} profile repos"
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                            GitHubMonitor.fetchLatestNow(context)
+                                        }
                                         tick++
-                                        if (tokenInput.isNotBlank() && repoInput.contains("/")) {
+                                        if (cleanUser.isNotBlank() || tokenInput.isNotBlank()) {
                                             expandGitHub = false
                                         }
-                                        Toast.makeText(context, "GitHub Monitor saved & synced", Toast.LENGTH_SHORT).show()
                                     },
                                     modifier = Modifier.weight(1f)
-                                ) { Text("Save & Connect", fontSize = 11.5.sp) }
+                                ) { Text("Save & Sync All Repos", fontSize = 11.5.sp) }
                             }
                         }
                     }
