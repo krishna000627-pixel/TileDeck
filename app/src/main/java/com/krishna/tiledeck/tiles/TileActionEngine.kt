@@ -32,13 +32,11 @@ import android.view.KeyEvent
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.data.TilePrefs
-import com.krishna.tiledeck.island.DynamicIslandController
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.speed.SpeedMeterController
 import com.krishna.tiledeck.speed.SpeedMeterPrefs
-import com.krishna.tiledeck.island.DynamicIslandPrefs
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -103,7 +101,7 @@ object TileActionEngine {
                 "media_prev" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Prev", dryRunTest)
                 "media_rewind" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_REWIND, "-10s", dryRunTest)
                 "media_forward" -> sendMediaKey(context, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, "+10s", dryRunTest)
-                "sleep_timer" -> cyclePreset(context, "sleep_timer", listOf("Off", "15m", "30m", "60m"))
+                "sleep_timer" -> SleepTimerController.cyclePreset(context, dryRunTest)
                 "white_noise" -> TileExecutionResult(!cur, if (!cur) "Playing" else "Off")
                 "speak_clipboard" -> speakClip(context, dryRunTest)
 
@@ -200,11 +198,22 @@ object TileActionEngine {
                 "power_btn_lock" -> toggleSecureInt(context, "power_btn_lock", "power_button_instantly_locks", "Instant Lock", "Delayed", dryRunTest)
                 "location_toggle" -> toggleLocationMode(context, dryRunTest)
                 "immersive_nav" -> cycleImmersivePolicy(context, dryRunTest)
-                "dynamic_island" -> toggleDynamicIsland(context, dryRunTest)
                 "edge_lighting" -> toggleEdgeLightingTile(context, dryRunTest)
                 "clock_seconds" -> toggleClockSecondsTile(context, dryRunTest)
                 "flash_pulse_notif" -> toggleFlashPulseTile(context, dryRunTest)
-            "net_speed_meter" -> toggleNetSpeedTile(context, dryRunTest)
+                "net_speed_meter" -> toggleNetSpeedTile(context, dryRunTest)
+                "refresh_120hz" -> toggleRefresh120Hz(context, dryRunTest)
+                "reading_warmth" -> toggleWarmEInk(context, dryRunTest)
+                "lock_clock_size" -> toggleSecureIntInverted(context, "lock_clock_size", "lockscreen_use_double_line_clock", "Compact", "Large", dryRunTest)
+                "status_bar_clean" -> toggleStatusBarClean(context, dryRunTest)
+                "monochrome_theme" -> toggleMonochromeTheme(context, dryRunTest)
+                "lock_qr_shortcut" -> toggleSecureInt(context, "lock_qr_shortcut", "lock_screen_show_qr_code_scanner", "QR Shown", "Hidden", dryRunTest)
+                "glance_toggle" -> toggleSecureInt(context, "glance_toggle", "state_glance_lockscreen", "Glance On", "Off", dryRunTest)
+                "lock_wallet_toggle" -> toggleSecureInt(context, "lock_wallet_toggle", "lockscreen_show_wallet", "Wallet On", "Hidden", dryRunTest)
+                "volume_panel" -> openVolumePanel(context, dryRunTest)
+                "sound_vibrate_only" -> toggleQuickVibrate(context, dryRunTest)
+                "dnd_priority" -> toggleDndPriority(context, dryRunTest)
+                "quick_notes_clip" -> toggleClipStash(context, dryRunTest)
                 else -> TileExecutionResult(!cur, if (!cur) "Active" else "Off")
             }
         }.getOrElse { e ->
@@ -668,7 +677,7 @@ object TileActionEngine {
             Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
             Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
         }
-        return TileExecutionResult(next, if (next) "Mono On" else "Color", true, "OK")
+        return TileExecutionResult(next, if (next) "E-Ink On" else "Color", true, "OK (E-Ink Mode)")
     }
 
     private data class Quad(val a: String, val b: String, val c: String, val d: Boolean)
@@ -798,18 +807,6 @@ object TileActionEngine {
         return TileExecutionResult(active, label, true, "OK ($label)")
     }
 
-    private fun toggleDynamicIsland(context: Context, dryRun: Boolean): TileExecutionResult {
-        if (TileDeckAccessibilityService.instance == null) {
-            return TileExecutionResult(false, "Need A11y", false, "Enable TileDeck Accessibility Service in Permissions tab")
-        }
-        val next = !DynamicIslandPrefs.load(context).enabled
-        if (!dryRun) {
-            DynamicIslandPrefs.setEnabled(context, next)
-            DynamicIslandController.syncFromPrefs(context)
-        }
-        return TileExecutionResult(next, if (next) "Island ON" else "Off", true, "OK")
-    }
-
     private fun toggleEdgeLightingTile(context: Context, dryRun: Boolean): TileExecutionResult {
         if (TileDeckAccessibilityService.instance == null) {
             return TileExecutionResult(false, "Need A11y", false, "Enable TileDeck Accessibility Service in Permissions tab")
@@ -845,5 +842,140 @@ object TileActionEngine {
             SpeedMeterController.syncFromPrefs(context)
         }
         return TileExecutionResult(next, if (next) "Speed ON" else "Off", true, "OK")
+    }
+
+    private fun safeGetSecureString(context: Context, key: String, fallback: String): String =
+        runCatching { Settings.Secure.getString(context.contentResolver, key) ?: fallback }.getOrElse { fallback }
+
+    private fun toggleSecureIntInverted(
+        context: Context,
+        tileId: String,
+        key: String,
+        activeSub: String,
+        inactiveSub: String,
+        dryRun: Boolean
+    ): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val fallback = if (TilePrefs.isTileActive(context, tileId)) 0 else 1
+        val currentlyCompact = safeGetSecureInt(context, key, fallback) == 0
+        val nextActive = !currentlyCompact
+        if (!dryRun) {
+            Settings.Secure.putInt(context.contentResolver, key, if (nextActive) 0 else 1)
+        }
+        return TileExecutionResult(nextActive, if (nextActive) activeSub else inactiveSub, true, "OK")
+    }
+
+    private fun toggleRefresh120Hz(context: Context, dryRun: Boolean): TileExecutionResult {
+        val canSys = Settings.System.canWrite(context)
+        if (!canSys) return TileExecutionResult(false, "Need Write", false, "Grant Modify System Settings in Perms")
+        val cur = runCatching { Settings.System.getFloat(context.contentResolver, "min_refresh_rate", 60f) }.getOrDefault(60f)
+        val next120 = cur < 90f
+        if (!dryRun) {
+            runCatching {
+                val target = if (next120) 120.0f else 60.0f
+                Settings.System.putFloat(context.contentResolver, "min_refresh_rate", target)
+                Settings.System.putFloat(context.contentResolver, "peak_refresh_rate", 120.0f)
+            }
+        }
+        return TileExecutionResult(next120, if (next120) "120Hz Lock" else "Auto/60Hz", true, "OK")
+    }
+
+    private fun toggleWarmEInk(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = TilePrefs.isTileActive(context, "reading_warmth")
+        val next = !cur
+        if (!dryRun) {
+            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
+            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
+            Settings.Secure.putInt(context.contentResolver, "night_display_activated", if (next) 1 else 0)
+            Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", if (next) 1 else 0)
+        }
+        return TileExecutionResult(next, if (next) "Warm E-Ink" else "Color", true, "OK (E-Ink + Warm + Dim)")
+    }
+
+    private fun toggleStatusBarClean(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = safeGetSecureString(context, "icon_blacklist", "")
+        val nextClean = cur.isBlank()
+        if (!dryRun) {
+            Settings.Secure.putString(
+                context.contentResolver,
+                "icon_blacklist",
+                if (nextClean) "alarm_clock,nfc,volume,bluetooth" else ""
+            )
+        }
+        return TileExecutionResult(nextClean, if (nextClean) "Cleaned" else "Default", true, "OK")
+    }
+
+    private fun toggleMonochromeTheme(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!hasWriteSecureSettings(context)) return needSecureResult()
+        val cur = safeGetSecureString(context, "theme_customization_overlay_packages", "")
+        val isMono = cur.contains("MONOCHROMATIC")
+        val nextMono = !isMono
+        if (!dryRun) {
+            val payload = if (nextMono) {
+                """{"android.theme.customization.system_palette":"FFFFFF","android.theme.customization.accent_color":"FFFFFF","android.theme.customization.theme_style":"MONOCHROMATIC","android.theme.customization.color_source":"preset"}"""
+            } else {
+                """{"android.theme.customization.theme_style":"TONAL_SPOT","android.theme.customization.color_source":"home_wallpaper"}"""
+            }
+            Settings.Secure.putString(context.contentResolver, "theme_customization_overlay_packages", payload)
+        }
+        return TileExecutionResult(nextMono, if (nextMono) "Mono UI" else "Wallpaper", true, "OK")
+    }
+
+    private fun openVolumePanel(context: Context, dryRun: Boolean): TileExecutionResult {
+        if (!dryRun) {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
+        }
+        return TileExecutionResult(true, "Opened", true, "OK (Live Volume Panel)")
+    }
+
+    private fun toggleQuickVibrate(context: Context, dryRun: Boolean): TileExecutionResult {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) {
+            return TileExecutionResult(false, "Need DND", false, "Grant Do Not Disturb Policy in Perms")
+        }
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val nextVib = am.ringerMode != AudioManager.RINGER_MODE_VIBRATE
+        if (!dryRun) {
+            am.ringerMode = if (nextVib) AudioManager.RINGER_MODE_VIBRATE else AudioManager.RINGER_MODE_NORMAL
+        }
+        return TileExecutionResult(nextVib, if (nextVib) "Vibrate" else "Ring", true, "OK")
+    }
+
+    private fun toggleDndPriority(context: Context, dryRun: Boolean): TileExecutionResult {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.isNotificationPolicyAccessGranted) {
+            return TileExecutionResult(false, "Need DND", false, "Grant Do Not Disturb Policy in Perms")
+        }
+        val isPriority = nm.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        val next = !isPriority
+        if (!dryRun) {
+            nm.setInterruptionFilter(
+                if (next) NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                else NotificationManager.INTERRUPTION_FILTER_ALL
+            )
+        }
+        return TileExecutionResult(next, if (next) "Priority" else "Off", true, "OK")
+    }
+
+    private fun toggleClipStash(context: Context, dryRun: Boolean): TileExecutionResult {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val stashed = TilePrefs.getClipStash(context)
+        if (dryRun) {
+            return TileExecutionResult(stashed.isNotBlank(), if (stashed.isNotBlank()) "Saved" else "Empty", true, "OK (Clip Stash)")
+        }
+        val current = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+        return if (stashed.isBlank() && current.isNotBlank()) {
+            TilePrefs.setClipStash(context, current)
+            TileExecutionResult(true, "Stashed", true, "Saved clip to stash")
+        } else if (stashed.isNotBlank()) {
+            cm.setPrimaryClip(ClipData.newPlainText("TileDeck Stash", stashed))
+            TilePrefs.setClipStash(context, "")
+            TileExecutionResult(false, "Restored", true, "Restored clip from stash")
+        } else {
+            TileExecutionResult(false, "Empty", true, "Copy text first to stash")
+        }
     }
 }

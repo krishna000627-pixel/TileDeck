@@ -77,7 +77,7 @@
         <service
             android:name=".island.TileDeckNotificationListener"
             android:exported="true"
-            android:label="TileDeck Dynamic Island"
+            android:label="TileDeck Notification Alerts"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -1226,7 +1226,7 @@
             android:enabled="true"
             android:exported="true"
             android:icon="@drawable/ic_qs_grayscale_mode"
-            android:label="Grayscale"
+            android:label="E-Ink Mode"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -1421,18 +1421,6 @@
         </service>
 
         <service
-            android:name=".tiles.DynamicIslandTileService"
-            android:enabled="true"
-            android:exported="true"
-            android:icon="@drawable/ic_qs_dynamic_island"
-            android:label="Dynamic Island"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-        </service>
-
-        <service
             android:name=".tiles.EdgeLightingTileService"
             android:enabled="true"
             android:exported="true"
@@ -1478,5 +1466,137 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name=".tiles.Refresh120HzTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_refresh_120hz"
+            android:label="Force 120Hz"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.ReadingWarmthTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_reading_warmth"
+            android:label="Warm E-Ink"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.LockClockSizeTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_lock_clock_size"
+            android:label="Lock Clock Size"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.StatusBarCleanTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_status_bar_clean"
+            android:label="Clean Status Bar"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.MonochromeThemeTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_monochrome_theme"
+            android:label="Mono Material You"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.LockQrShortcutTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_lock_qr_shortcut"
+            android:label="Lock QR Scanner"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.GlanceToggleTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_glance_toggle"
+            android:label="Lock Glance"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.LockWalletToggleTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_lock_wallet_toggle"
+            android:label="Lock Wallet"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.VolumePanelTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_volume_panel"
+            android:label="Volume Panel"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.SoundVibrateOnlyTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_sound_vibrate_only"
+            android:label="Quick Vibrate"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.DndPriorityTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_dnd_priority"
+            android:label="Priority DND"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.QuickNotesClipTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_quick_notes_clip"
+            android:label="Clip Stash"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

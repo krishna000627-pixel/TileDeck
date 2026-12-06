@@ -1,9 +1,13 @@
 package com.krishna.tiledeck.data
 
+import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.service.quicksettings.TileService
+import android.widget.Toast
 
 object TilePrefs {
     private const val PREF_NAME = "tiledeck_v8_state"
@@ -69,6 +73,20 @@ object TilePrefs {
         prefs(context).edit().putBoolean("dark_theme", dark).apply()
     }
 
+    fun isSleepTimerLockScreen(context: Context): Boolean =
+        prefs(context).getBoolean("sleep_timer_lock_screen", true)
+
+    fun setSleepTimerLockScreen(context: Context, lock: Boolean) {
+        prefs(context).edit().putBoolean("sleep_timer_lock_screen", lock).apply()
+    }
+
+    fun getClipStash(context: Context): String =
+        prefs(context).getString("quick_clip_stash", "") ?: ""
+
+    fun setClipStash(context: Context, text: String) {
+        prefs(context).edit().putString("quick_clip_stash", text).apply()
+    }
+
     fun isTileEnabledInPanel(context: Context, spec: TileSpec): Boolean {
         val cn = ComponentName(context.packageName, "${context.packageName}.tiles.${spec.serviceClassName}")
         return when (context.packageManager.getComponentEnabledSetting(cn)) {
@@ -83,5 +101,47 @@ object TilePrefs {
         val newState = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
         context.packageManager.setComponentEnabledSetting(cn, newState, PackageManager.DONT_KILL_APP)
         if (enabled) runCatching { TileService.requestListeningState(context, cn) }
+    }
+
+    /**
+     * Enables the TileService component and directly invokes Android 13+ native
+     * StatusBarManager.requestAddTileService so the tile drops straight into the Quick Settings shade.
+     */
+    fun requestAddToShade(context: Context, spec: TileSpec, onDone: ((Boolean) -> Unit)? = null) {
+        setTileEnabledInPanel(context, spec, true)
+        val cn = ComponentName(context.packageName, "${context.packageName}.tiles.${spec.serviceClassName}")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val sbm = context.getSystemService(StatusBarManager::class.java)
+            if (sbm != null) {
+                runCatching {
+                    sbm.requestAddTileService(
+                        cn,
+                        spec.name,
+                        Icon.createWithResource(context, spec.iconRes),
+                        context.mainExecutor
+                    ) { resultCode ->
+                        val msg = when (resultCode) {
+                            StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ->
+                                "Added ${spec.name} directly to Quick Settings shade"
+                            StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED ->
+                                "${spec.name} is already in your Quick Settings shade"
+                            else ->
+                                "Enabled ${spec.name} in Quick Settings tray"
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        onDone?.invoke(
+                            resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                                resultCode == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                        )
+                    }
+                }.onFailure {
+                    Toast.makeText(context, "Enabled ${spec.name} — drag it in QS Edit", Toast.LENGTH_SHORT).show()
+                    onDone?.invoke(true)
+                }
+                return
+            }
+        }
+        Toast.makeText(context, "Enabled ${spec.name} — drag it in Quick Settings Edit", Toast.LENGTH_SHORT).show()
+        onDone?.invoke(true)
     }
 }

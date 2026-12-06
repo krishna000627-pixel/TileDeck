@@ -1,23 +1,16 @@
 package com.krishna.tiledeck.accessibility
 
 import android.accessibilityservice.AccessibilityService
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
-import com.krishna.tiledeck.island.DynamicIslandController
-import com.krishna.tiledeck.island.DynamicIslandPrefs
-import com.krishna.tiledeck.island.GitHubMonitor
 import com.krishna.tiledeck.speed.SpeedMeterController
 import com.krishna.tiledeck.ui.AppLockActivity
 
@@ -25,17 +18,6 @@ class TileDeckAccessibilityService : AccessibilityService() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var pendingRelockRunnable: Runnable? = null
-
-    private val githubPollRunnable = object : Runnable {
-        override fun run() {
-            val cfg = DynamicIslandPrefs.load(applicationContext)
-            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            if (cfg.enabled && cfg.githubEnabled && (pm?.isInteractive != false)) {
-                GitHubMonitor.fetchLatestNow(applicationContext, onlyNotifyOnChange = true)
-            }
-            handler.postDelayed(this, 90_000L)
-        }
-    }
 
     private val transientSystemPackages = setOf(
         "android",
@@ -51,38 +33,15 @@ class TileDeckAccessibilityService : AccessibilityService() {
         "com.motorola.camera3"
     )
 
-    private val powerReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            val action = intent?.action ?: return
-            when (action) {
-                Intent.ACTION_POWER_CONNECTED -> DynamicIslandController.onPowerEvent(applicationContext, true)
-                Intent.ACTION_POWER_DISCONNECTED -> DynamicIslandController.onPowerEvent(applicationContext, false)
-            }
-        }
-    }
-    private var receiverRegistered = false
-
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        if (!receiverRegistered) {
-            val filter = IntentFilter().apply {
-                addAction(Intent.ACTION_POWER_CONNECTED)
-                addAction(Intent.ACTION_POWER_DISCONNECTED)
-            }
-            runCatching { registerReceiver(powerReceiver, filter) }
-            receiverRegistered = true
-        }
-        DynamicIslandController.attach(this)
         EdgeLightingController.attach(this)
         SpeedMeterController.attach(this)
-        handler.removeCallbacks(githubPollRunnable)
-        handler.postDelayed(githubPollRunnable, 20_000L)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        DynamicIslandController.onConfigurationChanged(newConfig)
         SpeedMeterController.onConfigurationChanged(newConfig)
     }
 
@@ -144,14 +103,8 @@ class TileDeckAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() {
         cancelRelockTimer()
-        handler.removeCallbacks(githubPollRunnable)
-        DynamicIslandController.detach()
         EdgeLightingController.detach()
         SpeedMeterController.detach()
-        if (receiverRegistered) {
-            runCatching { unregisterReceiver(powerReceiver) }
-            receiverRegistered = false
-        }
         super.onDestroy()
         if (instance === this) instance = null
     }

@@ -62,21 +62,18 @@ import androidx.compose.ui.unit.sp
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.AppLockFeatures
 import com.krishna.tiledeck.data.TileCatalog
-import com.krishna.tiledeck.island.GitHubMonitor
 import com.krishna.tiledeck.ui.AppLockActivity
-import com.krishna.tiledeck.ui.DynamicIslandStudioScreen
 import com.krishna.tiledeck.speed.SpeedMeterController
 import com.krishna.tiledeck.speed.SpeedMeterPrefs
 import com.krishna.tiledeck.ui.SpeedMeterScreen
 import kotlinx.coroutines.delay
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.data.TileSpec
-import com.krishna.tiledeck.island.DynamicIslandController
-import com.krishna.tiledeck.island.DynamicIslandPrefs
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.island.TileDeckNotificationListener
+import com.krishna.tiledeck.tiles.SleepTimerController
 import com.krishna.tiledeck.tiles.TileActionEngine
 import com.krishna.tiledeck.tiles.TileExecutionResult
 import androidx.lifecycle.Lifecycle
@@ -91,8 +88,6 @@ sealed interface PageRoute {
     data object AppLock : PageRoute
     data object SelfTester : PageRoute
     data object Permissions : PageRoute
-    data object DynamicIsland : PageRoute
-    data object Essentials : PageRoute
     data object SpeedMeter : PageRoute
 }
 
@@ -121,8 +116,6 @@ class MainActivity : ComponentActivity() {
             qsSpec != null -> PageRoute.TileDetail(qsSpec.id)
             intent?.data?.host == "applock" -> PageRoute.AppLock
             intent?.data?.host == "permissions" -> PageRoute.Permissions
-            intent?.data?.host == "island" -> PageRoute.DynamicIsland
-            intent?.data?.host == "essentials" -> PageRoute.Essentials
             intent?.data?.host == "tester" -> PageRoute.SelfTester
             intent?.data?.host == "speed" -> PageRoute.SpeedMeter
             else -> PageRoute.Deck
@@ -194,7 +187,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
 
     val nav = listOf(
         Triple("Deck", Icons.Rounded.GridView, PageRoute.Deck),
-        Triple("Island", Icons.Rounded.AutoAwesome, PageRoute.DynamicIsland),
+        Triple("Tester", Icons.Rounded.FactCheck, PageRoute.SelfTester),
         Triple("Lock", Icons.Rounded.Lock, PageRoute.AppLock),
         Triple("Perms", Icons.Rounded.Tune, PageRoute.Permissions)
     )
@@ -205,7 +198,7 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
             Surface(color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                 NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
                     nav.forEach { (label, icon, r) ->
-                        val sel = (r == PageRoute.Deck && (cur is PageRoute.Deck || cur is PageRoute.Category || cur is PageRoute.TileDetail || cur is PageRoute.SpeedMeter)) || (r == PageRoute.Permissions && (cur is PageRoute.Permissions || cur is PageRoute.SelfTester)) || cur == r
+                        val sel = (r == PageRoute.Deck && (cur is PageRoute.Deck || cur is PageRoute.Category || cur is PageRoute.TileDetail || cur is PageRoute.SpeedMeter)) || cur == r
                         NavigationBarItem(
                             selected = sel,
                             onClick = { tab(r) },
@@ -236,10 +229,9 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                     dark = dark, tick = tick, onToggleTheme = onToggleTheme,
                     onOpenCat = { push(PageRoute.Category(it)) },
                     onOpenTile = { push(PageRoute.TileDetail(it)) },
-                    onOpenTester = { tab(PageRoute.SelfTester) },
-                    onOpenIsland = { push(PageRoute.DynamicIsland) },
                     onOpenSpeed = { push(PageRoute.SpeedMeter) },
                     onQuickRun = { TileActionEngine.execute(context, it); tick++ },
+                    onChanged = { tick++ },
                     onRemoveFromShade = { spec ->
                         TilePrefs.setTileEnabledInPanel(context, spec, false)
                         Toast.makeText(context, "Removed ${spec.name} from shade", Toast.LENGTH_SHORT).show()
@@ -255,10 +247,8 @@ private fun TileDeckV8Shell(startRoute: PageRoute, dark: Boolean, onToggleTheme:
                     tileId = route.id, tick = tick, onBack = { pop() }, onChanged = { tick++ }
                 )
                 is PageRoute.AppLock -> AppLockPage(onBack = { pop() })
-                is PageRoute.SelfTester -> SelfTesterPage(onBack = { pop() })
-                is PageRoute.Permissions -> PermissionsPage(onBack = { pop() }, onOpenTester = { push(PageRoute.SelfTester) })
-                is PageRoute.DynamicIsland -> DynamicIslandStudioScreen()
-                is PageRoute.Essentials -> DynamicIslandStudioScreen()
+                is PageRoute.SelfTester -> SelfTesterPage(onOpenTile = { push(PageRoute.TileDetail(it)) }, onChanged = { tick++ })
+                is PageRoute.Permissions -> PermissionsPage(onBack = { pop() })
                 is PageRoute.SpeedMeter -> SpeedMeterScreen(onBack = { pop() })
             }
         }
@@ -302,10 +292,9 @@ private fun DeckHomePage(
     onToggleTheme: () -> Unit,
     onOpenCat: (String) -> Unit,
     onOpenTile: (String) -> Unit,
-    onOpenTester: () -> Unit,
-    onOpenIsland: () -> Unit,
     onOpenSpeed: () -> Unit,
     onQuickRun: (String) -> Unit,
+    onChanged: () -> Unit,
     onRemoveFromShade: (TileSpec) -> Unit
 ) {
     val context = LocalContext.current
@@ -316,7 +305,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v29.0 | 125 TILES + SPEED METER",
+            meta = "v30.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -402,7 +391,7 @@ private fun DeckHomePage(
             value = globalQuery,
             onValueChange = { globalQuery = it },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-            placeholder = { Text("Search all 125 tiles...") },
+            placeholder = { Text("Search all ${TileCatalog.allTiles.size} tiles...") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(12.dp)
@@ -428,7 +417,13 @@ private fun DeckHomePage(
                                 Text(spec.category, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
                             }
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                        FilledTonalButton(
+                            onClick = { TilePrefs.requestAddToShade(context, spec) { onChanged() } },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("+ Shade", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -569,7 +564,17 @@ private fun CategoryPage(catName: String, tick: Int, onBack: () -> Unit, onOpenT
                             }
                         }
                         Spacer(Modifier.width(8.dp))
-                        Switch(checked = enabled, onCheckedChange = { TilePrefs.setTileEnabledInPanel(context, spec, it); onChanged() })
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            FilledTonalButton(
+                                onClick = { TilePrefs.requestAddToShade(context, spec) { onChanged() } },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp),
+                                shape = RoundedCornerShape(8.dp)
+                            ) {
+                                Text("+ Shade", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Switch(checked = enabled, onCheckedChange = { TilePrefs.setTileEnabledInPanel(context, spec, it); onChanged() })
+                        }
                     }
                 }
             }
@@ -597,9 +602,9 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { lastTest = TileActionEngine.execute(context, spec.id, dryRunTest = false); onChanged() }) { Text("Run Now") }
-                    if (!enabled) {
-                        OutlinedButton(onClick = { TilePrefs.setTileEnabledInPanel(context, spec, true); onChanged() }) { Text("Add to Shade") }
-                    }
+                    FilledTonalButton(
+                        onClick = { TilePrefs.requestAddToShade(context, spec) { onChanged() } }
+                    ) { Text("+ Add to Shade") }
                 }
                 if (enabled) {
                     Spacer(Modifier.height(12.dp))
@@ -620,6 +625,41 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
                 }
             }
         }
+
+        if (spec.id == "sleep_timer") {
+            var selectedMin by remember(tick) { mutableIntStateOf(SleepTimerController.selectedPresetMinutes()) }
+            var lockOnEnd by remember(tick) { mutableStateOf(TilePrefs.isSleepTimerLockScreen(context)) }
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Sleep Timer Presets", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Auto-pauses music & video when countdown reaches zero.", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f))
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Off", 10 to "10m", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m").forEach { (mins, lbl) ->
+                            FilterChip(
+                                selected = selectedMin == mins,
+                                onClick = {
+                                    SleepTimerController.setDurationMinutes(context, mins)
+                                    selectedMin = mins
+                                    onChanged()
+                                },
+                                label = { Text(lbl, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace) }
+                            )
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Lock screen when timer ends", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("Uses Accessibility Service to turn off display", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        }
+                        Switch(checked = lockOnEnd, onCheckedChange = {
+                            lockOnEnd = it
+                            TilePrefs.setSleepTimerLockScreen(context, it)
+                        })
+                    }
+                }
+            }
+        }
+
         if (spec.id.startsWith("custom_app_")) {
             val slotNum = spec.id.removePrefix("custom_app_").toIntOrNull() ?: 1
             var assigned by remember(tick) { mutableStateOf(TilePrefs.getCustomAppSlot(context, slotNum)) }
@@ -664,10 +704,10 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
 }
 
 @Composable
-private fun SelfTesterPage(onBack: () -> Unit) {
+private fun SelfTesterPage(onOpenTile: (String) -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     var results by remember { mutableStateOf<List<TestRecord>>(emptyList()) }
-    var failedOnly by remember { mutableStateOf(false) }
+    var filterMode by remember { mutableIntStateOf(0) } // 0=All, 1=Not Working, 2=Passed
 
     fun runAll() {
         results = TileCatalog.allTiles.map { spec ->
@@ -678,15 +718,19 @@ private fun SelfTesterPage(onBack: () -> Unit) {
     LaunchedEffect(Unit) { if (results.isEmpty()) runAll() }
 
     val failed = results.filter { !it.result.ok }
-    val passed = results.size - failed.size
-    val shown = if (failedOnly) failed else results
+    val passedList = results.filter { it.result.ok }
+    val shown = when (filterMode) {
+        1 -> failed
+        2 -> passedList
+        else -> results
+    }
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v29.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v30.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v29.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v30.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -698,11 +742,11 @@ private fun SelfTesterPage(onBack: () -> Unit) {
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        PageHeader(title = "Self-Tester", meta = "PASS: $passed | FAIL: ${failed.size} / ${results.size}", onBack = onBack)
+        PageHeader(title = "Tile Tester", meta = "PASS: ${passedList.size} | FAIL: ${failed.size} / ${results.size}")
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { runAll() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
-                Text("Test All 125", fontSize = 12.sp)
+                Text("Test All ${TileCatalog.allTiles.size}", fontSize = 12.sp)
             }
             OutlinedButton(onClick = { copyFailedReport() }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(10.dp)) {
                 Text("Copy Broken (${failed.size})", fontSize = 12.sp)
@@ -710,8 +754,9 @@ private fun SelfTesterPage(onBack: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !failedOnly, onClick = { failedOnly = false }, label = { Text("All (${results.size})") })
-            FilterChip(selected = failedOnly, onClick = { failedOnly = true }, label = { Text("Not Working (${failed.size})") })
+            FilterChip(selected = filterMode == 0, onClick = { filterMode = 0 }, label = { Text("All (${results.size})") })
+            FilterChip(selected = filterMode == 1, onClick = { filterMode = 1 }, label = { Text("Fail (${failed.size})") })
+            FilterChip(selected = filterMode == 2, onClick = { filterMode = 2 }, label = { Text("Pass (${passedList.size})") })
         }
         Spacer(Modifier.height(8.dp))
 
@@ -722,7 +767,7 @@ private fun SelfTesterPage(onBack: () -> Unit) {
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, if (ok) MaterialTheme.colorScheme.outline else Color(0xFFEF4444).copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenTile(rec.spec.id) }
                 ) {
                     Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -737,7 +782,14 @@ private fun SelfTesterPage(onBack: () -> Unit) {
                                 Toast.makeText(context, "Copied failure", Toast.LENGTH_SHORT).show()
                             }) { Text("Copy", fontSize = 11.sp) }
                         } else {
-                            Text("PASS", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            FilledTonalButton(
+                                onClick = { TilePrefs.requestAddToShade(context, rec.spec) { onChanged() } },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(28.dp),
+                                shape = RoundedCornerShape(7.dp)
+                            ) {
+                                Text("+ Shade", fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -1055,7 +1107,7 @@ private fun AppLockPage(onBack: () -> Unit) {
 }
 
 @Composable
-private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
+private fun PermissionsPage(onBack: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var tick by remember { mutableIntStateOf(0) }
@@ -1087,26 +1139,21 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
     }
 
     var expandSecure by remember(writeSecure) { mutableStateOf(!writeSecure) }
-    val ghConfigured = remember(tick) { DynamicIslandPrefs.isGitHubConfigured(context) }
-    var expandGitHub by remember(ghConfigured) { mutableStateOf(!ghConfigured) }
-
-    var userInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubUsername) }
-    var tokenInput by remember { mutableStateOf(DynamicIslandPrefs.load(context).githubToken) }
 
     val pkg = context.packageName
     val secureCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"
     val allAdbCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && pm grant $pkg android.permission.DUMP && pm grant $pkg android.permission.CHANGE_CONFIGURATION"
 
     val list = listOf(
-        Triple("Accessibility Service", "Shima+ Island, Edge Glow, App Lock, Instant Lock, Screenshot", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
-        Triple("Notification Access", "Dynamic Island Live Music (Echo/YT/Amazon) & Notification Pop-ups", notifAccess to Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)),
-        Triple("Modify System Settings", "Direct Brightness, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg"))),
-        Triple("Do Not Disturb Policy", "Sound Profile, Study Mode, Meeting, Exam, Total Silence", dnd to Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
+        Triple("Accessibility Service", "Edge Glow, App Lock, Instant Lock, Screenshot, Sleep Lock", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
+        Triple("Notification Access", "Edge Lighting & Flash Alerts on incoming notifications", notifAccess to Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)),
+        Triple("Modify System Settings", "Direct Brightness, 120Hz Lock, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg"))),
+        Triple("Do Not Disturb Policy", "Sound Profile, Quick Vibrate, Priority DND, Total Silence", dnd to Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
         Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     )
 
-    val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0) + (if (ghConfigured) 1 else 0)
-    val totalCount = list.size + 2
+    val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0)
+    val totalCount = list.size + 1
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         PageHeader(title = "Permissions", meta = "$grantedTotal / $totalCount READY (ZERO ROOT, ZERO OVERLAY)", onBack = onBack)
@@ -1175,72 +1222,6 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
                 }
             }
 
-            // 2. Auto-shrinking GitHub Repo Permission / Token Card
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (ghConfigured) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth().clickable { expandGitHub = !expandGitHub }
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("GitHub Profile & Repo Access", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    if (ghConfigured) "Profile @${DynamicIslandPrefs.load(context).githubUsername} connected (all repos managed in Island -> Plugins)"
-                                    else "Connect GitHub username + optional PAT to manage all repos on your profile",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            if (ghConfigured) {
-                                Text("READY", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            } else {
-                                Text("CONNECT", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
-                            }
-                        }
-                        if (expandGitHub) {
-                            OutlinedTextField(
-                                value = userInput,
-                                onValueChange = { userInput = it },
-                                label = { Text("GitHub Username (e.g. krishna000627-pixel)", fontSize = 11.5.sp) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedTextField(
-                                value = tokenInput,
-                                onValueChange = { tokenInput = it },
-                                label = { Text("Personal Access Token (ghp_... for private repos)", fontSize = 11.5.sp) },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        val cleanUser = userInput.trim().removePrefix("@")
-                                        DynamicIslandPrefs.setGitHubUsername(context, cleanUser)
-                                        DynamicIslandPrefs.setGitHubToken(context, tokenInput.trim())
-                                        DynamicIslandPrefs.setGitHubEnabled(context, true)
-                                        DynamicIslandPrefs.setGitHubWatchAll(context, true)
-                                        GitHubMonitor.fetchProfileRepos(context) { repos, err ->
-                                            val msg = if (err != null) "Saved ($err)" else "Connected! Loaded ${repos.size} profile repos"
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                            GitHubMonitor.fetchLatestNow(context)
-                                        }
-                                        tick++
-                                        if (cleanUser.isNotBlank() || tokenInput.isNotBlank()) {
-                                            expandGitHub = false
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Save & Sync All Repos", fontSize = 11.5.sp) }
-                            }
-                        }
-                    }
-                }
-            }
 
             // 3. Standard Android Permissions
             items(list) { (t, d, pair) ->
@@ -1257,23 +1238,6 @@ private fun PermissionsPage(onBack: () -> Unit, onOpenTester: () -> Unit) {
                 }
             }
 
-            // 4. Quiet Self-Tester utility tucked inside Perms (removed from Home)
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenTester() }
-                ) {
-                    Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Tile Self-Tester (125 Tiles)", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Run silent diagnostics across all Quick Settings tiles", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-                        }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
-                    }
-                }
-            }
         }
     }
 }

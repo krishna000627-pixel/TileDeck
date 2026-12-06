@@ -38,7 +38,7 @@ data class SpeedSnapshot(
  * - High-Priority Silent Channel (IMPORTANCE_DEFAULT with null sound & zero vibration + sortKey "0000")
  *   so Android SystemUI pins the live KB/s / MB/s icon at the FRONT of the status bar.
  * - Ultra-crisp 96x96 full-height bold stacked monochrome bitmap icon for maximum legibility.
- * - Zero floating mini pill, completely separate from Dynamic Island.
+ * - Zero floating mini pill, standalone Status Bar speed monitor.
  */
 object SpeedMeterController {
 
