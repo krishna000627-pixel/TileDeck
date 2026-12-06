@@ -296,7 +296,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v19.0 | 121 TILES + MOTO G35 ISLAND",
+            meta = "v20.0 | 121 TILES + MOTO G35 ISLAND",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -360,7 +360,7 @@ private fun DeckHomePage(
         ) {
             Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Dynamic Island Studio (Moto G35)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Dynamic Island Studio (Shima+ Moto G35)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Text("120Hz cutout-aligned pill for music, notifications, charging & quick actions.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                 }
                 Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
@@ -598,10 +598,10 @@ private fun SelfTesterPage(onBack: () -> Unit) {
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v19.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v20.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v19.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v20.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }

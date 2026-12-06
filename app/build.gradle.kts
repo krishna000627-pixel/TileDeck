@@ -30,8 +30,8 @@ android {
         applicationId = "com.krishna.tiledeck"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "19.0.0"
+        versionCode = 20
+        versionName = "20.0.0"
     }
 
     signingConfigs {

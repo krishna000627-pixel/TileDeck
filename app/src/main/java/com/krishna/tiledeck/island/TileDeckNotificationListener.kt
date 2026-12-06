@@ -16,10 +16,13 @@ import android.service.notification.StatusBarNotification
 
 data class IslandMediaState(
     val packageName: String,
+    val appLabel: String,
     val title: String,
     val artist: String,
     val isPlaying: Boolean,
-    val art: Bitmap?
+    val art: Bitmap?,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
 )
 
 data class IslandNotifState(
@@ -101,18 +104,25 @@ class TileDeckNotificationListener : NotificationListenerService() {
             ?: ""
         val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+        val duration = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val pos = c.playbackState?.position ?: 0L
         val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
         if (title.isBlank() && !playing) {
             currentMedia = null
             DynamicIslandController.onMediaUpdated(null)
             return
         }
+        val pkg = c.packageName ?: ""
+        val appLbl = resolveAppName(pkg)
         val state = IslandMediaState(
-            packageName = c.packageName ?: "",
+            packageName = pkg,
+            appLabel = appLbl,
             title = title.ifBlank { "Playing Media" },
-            artist = artist.ifBlank { resolveAppName(c.packageName ?: "") },
+            artist = artist.ifBlank { appLbl },
             isPlaying = playing,
-            art = art
+            art = art,
+            positionMs = pos.coerceAtLeast(0L),
+            durationMs = duration.coerceAtLeast(0L)
         )
         currentMedia = state
         DynamicIslandController.onMediaUpdated(state)
