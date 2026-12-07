@@ -17,14 +17,6 @@ abstract class BaseDeckTileService(private val tileId: String) : TileService() {
 
     override fun onClick() {
         super.onClick()
-        // Stock-style interactive QS dialog popups for the 6 interactive tiles
-        val dialog = QsInteractiveDialogs.buildDialog(this, tileId) { refreshTile() }
-        if (dialog != null) {
-            runCatching { showDialog(dialog) }
-            refreshTile()
-            return
-        }
-
         val res = TileActionEngine.execute(applicationContext, tileId, dryRunTest = false)
         val intent = res.launchIntent
         if (intent != null) {

@@ -80,20 +80,6 @@ object TilePrefs {
         prefs(context).edit().putBoolean("sleep_timer_lock_screen", lock).apply()
     }
 
-    fun isInteractivePopupsEnabled(context: Context): Boolean =
-        prefs(context).getBoolean("qs_interactive_popups_master", true)
-
-    fun setInteractivePopupsEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean("qs_interactive_popups_master", enabled).apply()
-    }
-
-    fun isTilePopupEnabled(context: Context, tileId: String): Boolean =
-        prefs(context).getBoolean("qs_popup_tile_$tileId", true)
-
-    fun setTilePopupEnabled(context: Context, tileId: String, enabled: Boolean) {
-        prefs(context).edit().putBoolean("qs_popup_tile_$tileId", enabled).apply()
-    }
-
     fun getClipStash(context: Context): String =
         prefs(context).getString("quick_clip_stash", "") ?: ""
 

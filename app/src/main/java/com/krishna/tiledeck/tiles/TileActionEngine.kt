@@ -922,12 +922,12 @@ object TileActionEngine {
     private fun toggleStatusBarClean(context: Context, dryRun: Boolean): TileExecutionResult {
         if (!hasWriteSecureSettings(context)) return needSecureResult()
         val cur = safeGetSecureString(context, "icon_blacklist", "")
-        val nextClean = !cur.contains("alarm_clock")
+        val nextClean = cur.isBlank()
         if (!dryRun) {
             Settings.Secure.putString(
                 context.contentResolver,
                 "icon_blacklist",
-                if (nextClean) "rotate,alarm_clock,nfc,volume,bluetooth" else null
+                if (nextClean) "alarm_clock,nfc,volume,bluetooth" else ""
             )
         }
         return TileExecutionResult(nextClean, if (nextClean) "Cleaned" else "Default", true, "OK")

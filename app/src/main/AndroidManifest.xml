@@ -370,7 +370,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.MediaVolumeTileService"
@@ -524,7 +524,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.WhiteNoiseTileService"
@@ -986,7 +986,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.BatteryPctTileService"
@@ -1561,7 +1561,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.AnimScaleTileService"
@@ -1575,7 +1575,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.ExtraDimTileService"
@@ -1872,7 +1872,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.LockClockSizeTileService"
@@ -1900,7 +1900,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="false" />
+                android:value="true" />
         </service>
         <service
             android:name=".tiles.MonochromeThemeTileService"
