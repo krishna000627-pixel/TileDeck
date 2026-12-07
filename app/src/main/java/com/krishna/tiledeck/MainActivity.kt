@@ -74,6 +74,7 @@ import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.island.TileDeckNotificationListener
 import com.krishna.tiledeck.tiles.SleepTimerController
+import com.krishna.tiledeck.tiles.SosBeaconController
 import com.krishna.tiledeck.tiles.TileActionEngine
 import com.krishna.tiledeck.tiles.TileExecutionResult
 import androidx.lifecycle.Lifecycle
@@ -305,7 +306,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v30.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
+            meta = "v31.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -626,6 +627,44 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
             }
         }
 
+
+        if (spec.id == "sos_strobe") {
+            var sosActive by remember(tick) { mutableStateOf(SosBeaconController.isRunning()) }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, if (sosActive) Color(0xFFEF4444) else MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (sosActive) "SOS BEACON ACTIVE" else "SOS Emergency Beacon",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (sosActive) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "Plays continuous loud alarm siren (even in silent mode) and flickers rear LED in Morse S-O-S until turned off.",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    )
+                    Button(
+                        onClick = {
+                            if (sosActive) SosBeaconController.stop(context) else SosBeaconController.start(context)
+                            sosActive = SosBeaconController.isRunning()
+                            onChanged()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (sosActive) Color(0xFFEF4444) else MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (sosActive) "STOP SOS SIREN & FLASH" else "START SOS SIREN & FLASH", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         if (spec.id == "sleep_timer") {
             var selectedMin by remember(tick) { mutableIntStateOf(SleepTimerController.selectedPresetMinutes()) }
             var lockOnEnd by remember(tick) { mutableStateOf(TilePrefs.isSleepTimerLockScreen(context)) }
@@ -727,10 +766,10 @@ private fun SelfTesterPage(onOpenTile: (String) -> Unit, onChanged: () -> Unit) 
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v30.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v31.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v30.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v31.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
@@ -1128,103 +1167,143 @@ private fun PermissionsPage(onBack: () -> Unit) {
         else @Suppress("DEPRECATION") ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName)
         m == AppOpsManager.MODE_ALLOWED
     }
-    val writeSecure = remember(tick) {
-        context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
-    }
-    val dumpPerm = remember(tick) {
-        context.checkSelfPermission(Manifest.permission.DUMP) == PackageManager.PERMISSION_GRANTED
-    }
-    val changeConfigPerm = remember(tick) {
-        context.checkSelfPermission(Manifest.permission.CHANGE_CONFIGURATION) == PackageManager.PERMISSION_GRANTED
-    }
 
-    var expandSecure by remember(writeSecure) { mutableStateOf(!writeSecure) }
+    fun hasPerm(p: String): Boolean = context.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     val pkg = context.packageName
-    val secureCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS"
-    val allAdbCmd = "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS && pm grant $pkg android.permission.DUMP && pm grant $pkg android.permission.CHANGE_CONFIGURATION"
 
-    val list = listOf(
-        Triple("Accessibility Service", "Edge Glow, App Lock, Instant Lock, Screenshot, Sleep Lock", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
+    data class PermItem(val name: String, val perm: String, val unlocks: String, val granted: Boolean)
+
+    val permanentPerms = remember(tick) {
+        listOf(
+            PermItem("WRITE_SECURE_SETTINGS", "android.permission.WRITE_SECURE_SETTINGS", "E-Ink Mode, Warm E-Ink, Private DNS, Lock Clock, Clean Status Bar, Mono Material You", hasPerm(Manifest.permission.WRITE_SECURE_SETTINGS)),
+            PermItem("DUMP", "android.permission.DUMP", "Deep system state & service inspection", hasPerm(Manifest.permission.DUMP)),
+            PermItem("CHANGE_CONFIGURATION", "android.permission.CHANGE_CONFIGURATION", "System configuration & locale/font updates", hasPerm(Manifest.permission.CHANGE_CONFIGURATION)),
+            PermItem("READ_LOGS", "android.permission.READ_LOGS", "Copy Live Logcat tile (latest 40 system warning/error lines)", hasPerm("android.permission.READ_LOGS")),
+            PermItem("BATTERY_STATS", "android.permission.BATTERY_STATS", "Extended battery telemetry & discharge stats", hasPerm("android.permission.BATTERY_STATS")),
+            PermItem("SET_PROCESS_LIMIT", "android.permission.SET_PROCESS_LIMIT", "BG Process Limit tile (Standard / Max 4 / Max 2 / No BG)", hasPerm("android.permission.SET_PROCESS_LIMIT")),
+            PermItem("SET_ALWAYS_FINISH", "android.permission.SET_ALWAYS_FINISH", "Drop BG Activities tile (Don't Keep Activities)", hasPerm("android.permission.SET_ALWAYS_FINISH")),
+            PermItem("SET_ANIMATION_SCALE", "android.permission.SET_ANIMATION_SCALE", "Direct WindowManager animation speed control", hasPerm("android.permission.SET_ANIMATION_SCALE")),
+            PermItem("BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_CONNECT", "BT Battery % tile (live earbuds & watch battery level)", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hasPerm(Manifest.permission.BLUETOOTH_CONNECT) else true),
+            PermItem("ACCESS_FINE_LOCATION", "android.permission.ACCESS_FINE_LOCATION", "Wi-Fi SSID & dBm tile (live network name & signal)", hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)),
+            PermItem("POST_NOTIFICATIONS", "android.permission.POST_NOTIFICATIONS", "Priority Status Bar Speed Meter live notification", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hasPerm(Manifest.permission.POST_NOTIFICATIONS) else true)
+        )
+    }
+
+    val permGrantedCount = permanentPerms.count { it.granted }
+    val allPermanentGranted = permGrantedCount == permanentPerms.size
+    var expandPermanent by remember(allPermanentGranted) { mutableStateOf(!allPermanentGranted) }
+
+    val allPermanentOneLiner = buildString {
+        append(permanentPerms.joinToString(" && ") { "pm grant $pkg ${it.perm}" })
+        append(" && cmd appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
+        append(" && cmd appops set $pkg WRITE_SETTINGS allow")
+        append(" && cmd appops set $pkg GET_USAGE_STATS allow")
+        append(" && cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow")
+        append(" && dumpsys deviceidle whitelist +$pkg")
+        append(" && cmd notification allow_listener $pkg/com.krishna.tiledeck.island.TileDeckNotificationListener")
+    }
+
+    val standardList = listOf(
+        Triple("Accessibility Service", "Full-Screen E-Ink Transition, Edge Glow, App Lock, Instant Lock, Sleep Lock", a11y to Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)),
         Triple("Notification Access", "Edge Lighting & Flash Alerts on incoming notifications", notifAccess to Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)),
         Triple("Modify System Settings", "Direct Brightness, 120Hz Lock, Timeout, Rotation, Haptics", write to Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$pkg"))),
         Triple("Do Not Disturb Policy", "Sound Profile, Quick Vibrate, Priority DND, Total Silence", dnd to Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)),
         Triple("Usage Access", "Foreground App Detection for App Lock", usage to Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     )
 
-    val grantedTotal = list.count { it.third.first } + (if (writeSecure) 1 else 0)
-    val totalCount = list.size + 1
+    val grantedTotal = standardList.count { it.third.first } + permGrantedCount
+    val totalCount = standardList.size + permanentPerms.size
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-        PageHeader(title = "Permissions", meta = "$grantedTotal / $totalCount READY (ZERO ROOT, ZERO OVERLAY)", onBack = onBack)
+        PageHeader(title = "Permissions", meta = "$grantedTotal / $totalCount READY (PERMANENT ADB + ZERO ROOT)", onBack = onBack)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // 1. Auto-shrinking Write Secure Settings Card
+            // 1. Detailed Permanent ADB / Shizuku Permissions Hub (auto-shrinks when all granted)
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, if (writeSecure) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline),
-                    modifier = Modifier.fillMaxWidth().clickable { expandSecure = !expandSecure }
+                    border = BorderStroke(1.dp, if (allPermanentGranted) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().clickable { expandPermanent = !expandPermanent }
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Write Secure Settings (Shizuku)", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Permanent Shizuku / ADB Grants", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    if (writeSecure) "SECURE: OK | DUMP: ${if (dumpPerm) "OK" else "NO"} | CONFIG: ${if (changeConfigPerm) "OK" else "NO"}"
-                                    else "Unlocks Secure Settings tiles, Status Bar customizer & Private DNS",
+                                    "$permGrantedCount / ${permanentPerms.size} permanent grants active (survives reboot)",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            if (writeSecure) {
-                                Text("READY", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                            } else {
-                                Text("SETUP", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color(0xFFF59E0B))
-                            }
+                            Text(
+                                if (allPermanentGranted) "ALL READY" else "EXPAND",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                color = if (allPermanentGranted) MaterialTheme.colorScheme.primary else Color(0xFFF59E0B)
+                            )
                         }
-                        if (expandSecure) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.background,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(secureCmd, fontSize = 11.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(10.dp))
-                            }
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("TileDeck Secure", secureCmd))
-                                        Toast.makeText(context, "Copied pm grant command", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                ) { Text("Copy Cmd", fontSize = 11.5.sp) }
-                                OutlinedButton(
-                                    onClick = {
-                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        cm.setPrimaryClip(ClipData.newPlainText("TileDeck All", allAdbCmd))
-                                        Toast.makeText(context, "Copied all 3 pm grant commands", Toast.LENGTH_SHORT).show()
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                ) { Text("Copy All 3", fontSize = 11.5.sp) }
-                                OutlinedButton(
-                                    onClick = { tick++ },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                ) { Text("Check", fontSize = 11.5.sp) }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("TileDeck Permanent Grants", allPermanentOneLiner))
+                                    Toast.makeText(context, "Copied 1-line command for ALL permanent grants + AppOps", Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                            ) { Text("Copy All (1 Line)", fontSize = 11.5.sp) }
+                            OutlinedButton(
+                                onClick = { tick++ },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("Recheck", fontSize = 11.5.sp) }
+                        }
+
+                        if (expandPermanent) {
+                            Spacer(Modifier.height(2.dp))
+                            permanentPerms.forEach { item ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.background,
+                                    border = BorderStroke(1.dp, if (item.granted) MaterialTheme.colorScheme.primary.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(item.name, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                                            Text(item.unlocks, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.68f))
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        if (item.granted) {
+                                            Text("OK", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            TextButton(
+                                                onClick = {
+                                                    val cmd = "pm grant $pkg ${item.perm}"
+                                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                    cm.setPrimaryClip(ClipData.newPlainText(item.name, cmd))
+                                                    Toast.makeText(context, "Copied ${item.name} grant", Toast.LENGTH_SHORT).show()
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                            ) { Text("Copy", fontSize = 11.sp) }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-
-            // 3. Standard Android Permissions
-            items(list) { (t, d, pair) ->
+            // 2. Standard Android Permissions
+            items(standardList) { (t, d, pair) ->
                 Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, if (pair.first) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -1237,7 +1316,6 @@ private fun PermissionsPage(onBack: () -> Unit) {
                     }
                 }
             }
-
         }
     }
 }

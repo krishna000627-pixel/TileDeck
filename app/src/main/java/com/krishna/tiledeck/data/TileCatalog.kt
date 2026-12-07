@@ -75,7 +75,7 @@ object TileCatalog {
         TileSpec(56, "coin_flip", "Coin Flip", "Tools & Generators", "Flips Heads or Tails live on the tile subtitle.", "Standard", "CoinFlipTileService", R.drawable.ic_qs_coin_flip, false),
         TileSpec(57, "rand_100", "Random 1-100", "Tools & Generators", "Picks a random number between 1 and 100 on tap.", "Standard", "Rand100TileService", R.drawable.ic_qs_rand_100, false),
         TileSpec(58, "yes_no", "Yes / No Pick", "Tools & Generators", "Instant random Yes or No decision maker on the tile.", "Standard", "YesNoTileService", R.drawable.ic_qs_yes_no, false),
-        TileSpec(59, "sos_strobe", "SOS Flashlight", "Tools & Generators", "Toggles rear LED flashlight for SOS signaling.", "Standard", "SosStrobeTileService", R.drawable.ic_qs_sos_strobe, false),
+        TileSpec(59, "sos_strobe", "SOS Siren & Flash", "Tools & Generators", "Continuous loud emergency alarm siren + Morse S-O-S flashlight flicker until turned off.", "Standard", "SosStrobeTileService", R.drawable.ic_qs_sos_strobe, true),
         TileSpec(60, "torch_toggle", "Flashlight", "Tools & Generators", "Toggles rear camera LED torch directly with zero lag.", "Standard", "TorchToggleTileService", R.drawable.ic_qs_torch_toggle, false),
         TileSpec(61, "torch_pulse", "Flash Blink", "Tools & Generators", "Blinks the rear LED torch twice as a quick signal.", "Standard", "TorchPulseTileService", R.drawable.ic_qs_torch_pulse, false),
         TileSpec(62, "copy_device_info", "Copy Device Spec", "Tools & Generators", "Copies model, Android version, and build ID to clipboard.", "Standard", "CopyDeviceInfoTileService", R.drawable.ic_qs_copy_device_info, false),
@@ -152,7 +152,12 @@ object TileCatalog {
         TileSpec(133, "volume_panel", "Volume Panel", "Audio & Media", "Opens the live Android volume slider overlay without pressing hardware volume keys.", "Standard", "VolumePanelTileService", R.drawable.ic_qs_volume_panel, true),
         TileSpec(134, "sound_vibrate_only", "Quick Vibrate", "Audio & Media", "Instant 1-tap toggle directly between Vibrate and Normal ringer mode.", "DND", "SoundVibrateOnlyTileService", R.drawable.ic_qs_sound_vibrate_only, false),
         TileSpec(135, "dnd_priority", "Priority DND", "Focus & Study", "Toggles Do Not Disturb Priority-Only mode directly from the shade.", "DND", "DndPriorityTileService", R.drawable.ic_qs_dnd_priority, false),
-        TileSpec(136, "quick_notes_clip", "Clip Stash", "Tools & Generators", "Saves current clipboard text to a quick slot and restores it on your next tap.", "Standard", "QuickNotesClipTileService", R.drawable.ic_qs_quick_notes_clip, false)
+        TileSpec(136, "quick_notes_clip", "Clip Stash", "Tools & Generators", "Saves current clipboard text to a quick slot and restores it on your next tap.", "Standard", "QuickNotesClipTileService", R.drawable.ic_qs_quick_notes_clip, false),
+        TileSpec(137, "bt_battery", "BT Battery %", "System Telemetry", "Reads live battery percentage of your connected Bluetooth earbuds or watch via BLUETOOTH_CONNECT.", "Bluetooth", "BtBatteryTileService", R.drawable.ic_qs_bt_battery, true),
+        TileSpec(138, "wifi_ssid_signal", "Wi-Fi SSID & dBm", "System Telemetry", "Displays active Wi-Fi network SSID name and live signal strength in dBm via Location permission.", "Location", "WifiSsidSignalTileService", R.drawable.ic_qs_wifi_ssid_signal, false),
+        TileSpec(139, "bg_process_limit", "BG Process Limit", "Secure Settings (ADB)", "Cycles background app process limit (Standard, Max 4, Max 2, No BG) via SET_PROCESS_LIMIT.", "WriteSecure", "BgProcessLimitTileService", R.drawable.ic_qs_bg_process_limit, false),
+        TileSpec(140, "dont_keep_activities", "Drop BG Activities", "Secure Settings (ADB)", "Toggles Android Don't Keep Activities directly via SET_ALWAYS_FINISH / WRITE_SECURE_SETTINGS.", "WriteSecure", "DontKeepActivitiesTileService", R.drawable.ic_qs_dont_keep_activities, false),
+        TileSpec(141, "logcat_snapshot", "Copy Live Logcat", "Tools & Generators", "Captures the latest 40 Android warning/error logcat lines to clipboard via READ_LOGS.", "ReadLogs", "LogcatSnapshotTileService", R.drawable.ic_qs_logcat_snapshot, false)
     )
 
     val categories: List<String> = allTiles.map { it.category }.distinct()

@@ -17,6 +17,14 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.CHANGE_CONFIGURATION" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.BATTERY_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SET_PROCESS_LIMIT" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SET_ALWAYS_FINISH" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SET_ANIMATION_SCALE" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:allowBackup="true"
@@ -741,7 +749,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_qs_sos_strobe"
-            android:label="SOS Flashlight"
+            android:label="SOS Siren &amp; Flash"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -1593,6 +1601,61 @@
             android:exported="true"
             android:icon="@drawable/ic_qs_quick_notes_clip"
             android:label="Clip Stash"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.BtBatteryTileService"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_bt_battery"
+            android:label="BT Battery %"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.WifiSsidSignalTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_wifi_ssid_signal"
+            android:label="Wi-Fi SSID"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.BgProcessLimitTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_bg_process_limit"
+            android:label="BG Proc Limit"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.DontKeepActivitiesTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_dont_keep_activities"
+            android:label="Drop BG Acts"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".tiles.LogcatSnapshotTileService"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_qs_logcat_snapshot"
+            android:label="Copy Logcat"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

@@ -32,6 +32,9 @@ import android.view.KeyEvent
 import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.data.TilePrefs
+import android.bluetooth.BluetoothManager
+import android.net.wifi.WifiManager
+import com.krishna.tiledeck.essentials.EInkTransitionController
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
@@ -132,7 +135,8 @@ object TileActionEngine {
                 "coin_flip" -> TileExecutionResult(true, if (Random.nextBoolean()) "Heads" else "Tails")
                 "rand_100" -> TileExecutionResult(true, "Num: ${Random.nextInt(1, 101)}")
                 "yes_no" -> TileExecutionResult(true, if (Random.nextBoolean()) "YES" else "NO")
-                "sos_strobe", "torch_toggle", "torch_pulse" -> toggleTorch(context, !cur, dryRunTest)
+                "sos_strobe" -> SosBeaconController.toggle(context, dryRunTest)
+                "torch_toggle", "torch_pulse" -> toggleTorch(context, !cur, dryRunTest)
                 "copy_device_info" -> copyText(context, "Device", "${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})", dryRunTest)
 
                 "battery_stats" -> readBatteryTemp(context)
@@ -214,6 +218,11 @@ object TileActionEngine {
                 "sound_vibrate_only" -> toggleQuickVibrate(context, dryRunTest)
                 "dnd_priority" -> toggleDndPriority(context, dryRunTest)
                 "quick_notes_clip" -> toggleClipStash(context, dryRunTest)
+                "bt_battery" -> readBtBattery(context)
+                "wifi_ssid_signal" -> readWifiSsidSignal(context)
+                "bg_process_limit" -> cycleBgProcessLimit(context, dryRunTest)
+                "dont_keep_activities" -> toggleGlobalInt(context, "dont_keep_activities", Settings.Global.ALWAYS_FINISH_ACTIVITIES, "Drop BG On", "Normal", dryRunTest)
+                "logcat_snapshot" -> copyLogcatSnapshot(context, dryRunTest)
                 else -> TileExecutionResult(!cur, if (!cur) "Active" else "Off")
             }
         }.getOrElse { e ->
@@ -674,8 +683,10 @@ object TileActionEngine {
         val enabled = safeGetSecureInt(context, "accessibility_display_daltonizer_enabled", fallback) == 1
         val next = !enabled
         if (!dryRun) {
-            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
-            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
+            EInkTransitionController.runFullScreenTransition(enteringEInk = next) {
+                Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
+                Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
+            }
         }
         return TileExecutionResult(next, if (next) "E-Ink On" else "Color", true, "OK (E-Ink Mode)")
     }
@@ -885,10 +896,12 @@ object TileActionEngine {
         val cur = TilePrefs.isTileActive(context, "reading_warmth")
         val next = !cur
         if (!dryRun) {
-            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
-            Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
-            Settings.Secure.putInt(context.contentResolver, "night_display_activated", if (next) 1 else 0)
-            Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", if (next) 1 else 0)
+            EInkTransitionController.runFullScreenTransition(enteringEInk = next) {
+                Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer", 0)
+                Settings.Secure.putInt(context.contentResolver, "accessibility_display_daltonizer_enabled", if (next) 1 else 0)
+                Settings.Secure.putInt(context.contentResolver, "night_display_activated", if (next) 1 else 0)
+                Settings.Secure.putInt(context.contentResolver, "reduce_bright_colors_activated", if (next) 1 else 0)
+            }
         }
         return TileExecutionResult(next, if (next) "Warm E-Ink" else "Color", true, "OK (E-Ink + Warm + Dim)")
     }
@@ -977,5 +990,85 @@ object TileActionEngine {
         } else {
             TileExecutionResult(false, "Empty", true, "Copy text first to stash")
         }
+    }
+
+    private fun readBtBattery(context: Context): TileExecutionResult {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return TileExecutionResult(false, "Need BT Perm", false, "Grant BLUETOOTH_CONNECT in Perms tab")
+        }
+        val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            ?: return TileExecutionResult(false, "No BT", false, "Bluetooth unavailable")
+        val adapter = bm.adapter ?: return TileExecutionResult(false, "BT Off", true, "Bluetooth adapter unavailable")
+        if (!adapter.isEnabled) return TileExecutionResult(false, "BT Off", true, "OK (Bluetooth Off)")
+        val bonded = runCatching { adapter.bondedDevices.orEmpty() }.getOrDefault(emptySet())
+        for (dev in bonded) {
+            val isConn = runCatching { dev.javaClass.getMethod("isConnected").invoke(dev) as? Boolean ?: false }.getOrDefault(false)
+            if (isConn) {
+                val lvl = runCatching { dev.javaClass.getMethod("getBatteryLevel").invoke(dev) as? Int ?: -1 }.getOrDefault(-1)
+                val name = runCatching { dev.name?.take(10) }.getOrNull().orEmpty().ifBlank { "BT" }
+                return if (lvl in 0..100) {
+                    TileExecutionResult(true, "$name $lvl%", true, "OK ($name $lvl%)")
+                } else {
+                    TileExecutionResult(true, "$name On", true, "Connected ($name, battery N/A)")
+                }
+            }
+        }
+        return TileExecutionResult(false, "No Device", true, "OK (No BT device connected)")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readWifiSsidSignal(context: Context): TileExecutionResult {
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return TileExecutionResult(false, "Need Loc", false, "Grant ACCESS_FINE_LOCATION in Perms tab")
+        }
+        val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            ?: return TileExecutionResult(false, "No Wi-Fi", false, "WifiManager unavailable")
+        val info = runCatching { wm.connectionInfo }.getOrNull()
+        val rawSsid = info?.ssid?.trim('"').orEmpty()
+        val rssi = info?.rssi ?: -127
+        if (rawSsid.isBlank() || rawSsid == "<unknown ssid>" || rssi <= -120) {
+            return TileExecutionResult(false, "Not Connected", true, "OK (Wi-Fi disconnected or GPS off)")
+        }
+        return TileExecutionResult(true, "${rawSsid.take(10)} ${rssi}dBm", true, "OK ($rawSsid @ ${rssi}dBm)")
+    }
+
+    private fun cycleBgProcessLimit(context: Context, dryRun: Boolean): TileExecutionResult {
+        val hasLimit = context.checkSelfPermission("android.permission.SET_PROCESS_LIMIT") == PackageManager.PERMISSION_GRANTED
+        if (!hasLimit && !hasWriteSecureSettings(context)) {
+            return TileExecutionResult(false, "Need Perm", false, "Grant SET_PROCESS_LIMIT in Perms tab")
+        }
+        val steps = listOf(-1 to "Standard", 4 to "Max 4", 2 to "Max 2", 0 to "No BG")
+        val curIdx = TilePrefs.getCounter(context, "bg_process_limit") % steps.size
+        val nextIdx = (curIdx + 1) % steps.size
+        val (limitVal, label) = steps[nextIdx]
+        if (!dryRun) {
+            TilePrefs.setCounter(context, "bg_process_limit", nextIdx)
+            runCatching {
+                val amClass = Class.forName("android.app.ActivityManager")
+                val getService = amClass.getMethod("getService")
+                val iAm = getService.invoke(null)
+                iAm.javaClass.getMethod("setProcessLimit", Int::class.javaPrimitiveType).invoke(iAm, limitVal)
+            }
+        }
+        return TileExecutionResult(limitVal >= 0, label, true, "OK ($label)")
+    }
+
+    private fun copyLogcatSnapshot(context: Context, dryRun: Boolean): TileExecutionResult {
+        val hasLogs = context.checkSelfPermission("android.permission.READ_LOGS") == PackageManager.PERMISSION_GRANTED
+        if (!hasLogs) {
+            return TileExecutionResult(false, "Need Logs", false, "Grant READ_LOGS in Perms tab")
+        }
+        if (dryRun) {
+            return TileExecutionResult(true, "Logcat Ready", true, "OK (READ_LOGS granted)")
+        }
+        val out = runCatching {
+            val proc = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "40", "*:W"))
+            proc.inputStream.bufferedReader().readText().trim()
+        }.getOrElse { "Logcat error: ${it.message}" }
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("TileDeck Logcat", out.ifBlank { "No recent warnings/errors" }))
+        return TileExecutionResult(true, "Copied 40L", true, "Copied latest 40 warning/error lines")
     }
 }
