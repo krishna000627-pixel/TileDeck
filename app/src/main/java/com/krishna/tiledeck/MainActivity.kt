@@ -306,7 +306,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v33.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
+            meta = "v34.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -766,10 +766,10 @@ private fun SelfTesterPage(onOpenTile: (String) -> Unit, onChanged: () -> Unit) 
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v33.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v34.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v33.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v34.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }
