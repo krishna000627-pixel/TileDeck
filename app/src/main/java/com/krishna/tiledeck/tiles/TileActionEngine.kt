@@ -33,7 +33,6 @@ import com.krishna.tiledeck.accessibility.TileDeckAccessibilityService
 import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.data.TilePrefs
 import android.bluetooth.BluetoothManager
-import android.net.wifi.WifiManager
 import com.krishna.tiledeck.essentials.EInkTransitionController
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
