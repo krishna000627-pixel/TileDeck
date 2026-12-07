@@ -74,6 +74,7 @@ import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
 import com.krishna.tiledeck.island.TileDeckNotificationListener
 import com.krishna.tiledeck.tiles.SleepTimerController
+import com.krishna.tiledeck.tiles.QsInteractiveDialogs
 import com.krishna.tiledeck.tiles.SosBeaconController
 import com.krishna.tiledeck.tiles.TileActionEngine
 import com.krishna.tiledeck.tiles.TileExecutionResult
@@ -306,7 +307,7 @@ private fun DeckHomePage(
     ) {
         PageHeader(
             title = "TILEDECK",
-            meta = "v34.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
+            meta = "v35.0 | ${TileCatalog.allTiles.size} TILES + SPEED METER",
             trailing = {
                 OutlinedButton(onClick = onToggleTheme, shape = RoundedCornerShape(10.dp), contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                     Text(if (dark) "LIGHT" else "DARK", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
@@ -457,7 +458,41 @@ private fun DeckHomePage(
 
         }
 
-        Spacer(Modifier.height(16.dp))
+
+        Spacer(Modifier.height(10.dp))
+        var popupsMasterOn by remember(tick) { mutableStateOf(TilePrefs.isInteractivePopupsEnabled(context)) }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, if (popupsMasterOn) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Interactive QS Popups", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (popupsMasterOn) "Native Hello UI sheets on 7 tiles (DNS, Sleep, E-Ink, Sound, Status Bar, Telemetry, Dev)"
+                        else "Off — all tiles run as instant 1-tap toggles",
+                        fontSize = 10.5.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+                Switch(
+                    checked = popupsMasterOn,
+                    onCheckedChange = { on ->
+                        popupsMasterOn = on
+                        TilePrefs.setInteractivePopupsEnabled(context, on)
+                        onChanged()
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
         Text("ACTIVE IN SHADE (HOLD 3S TO REMOVE)", fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
         Spacer(Modifier.height(8.dp))
 
@@ -628,6 +663,87 @@ private fun TileDetailPage(tileId: String, tick: Int, onBack: () -> Unit, onChan
         }
 
 
+
+        if (spec.id in QsInteractiveDialogs.interactiveTileIds) {
+            var tilePopupOn by remember(tick) { mutableStateOf(TilePrefs.isTilePopupEnabled(context, spec.id)) }
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Interactive QS Popup Sheet", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            if (tilePopupOn) "Opens stock-style Hello UI dialog when tapped in shade"
+                            else "Disabled — runs instant 1-tap toggle in shade",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        )
+                    }
+                    Switch(checked = tilePopupOn, onCheckedChange = { on ->
+                        tilePopupOn = on
+                        TilePrefs.setTilePopupEnabled(context, spec.id, on)
+                        onChanged()
+                    })
+                }
+            }
+        }
+
+        if (spec.id == "status_bar_clean") {
+            val hasSec = context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
+            var hiddenSlots by remember(tick) {
+                val raw = runCatching { Settings.Secure.getString(context.contentResolver, "icon_blacklist") }.getOrNull() ?: "rotate"
+                mutableStateOf(raw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toSet())
+            }
+            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Status Bar Icon Hider", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Hide Portrait Lock bezel, Vibrate, Alarm, NFC, BT & more", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!hasSec) { Toast.makeText(context, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@OutlinedButton }
+                                runCatching { Settings.Secure.putString(context.contentResolver, "icon_blacklist", null) }
+                                hiddenSlots = emptySet()
+                                TilePrefs.setTileActive(context, "status_bar_clean", false)
+                                TilePrefs.setSubtitle(context, "status_bar_clean", "Default")
+                                onChanged()
+                                Toast.makeText(context, "Restored default status bar icons", Toast.LENGTH_SHORT).show()
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) { Text("Reset", fontSize = 11.sp) }
+                    }
+                    QsInteractiveDialogs.statusBarSlots.forEach { (slot, label) ->
+                        val isHidden = slot in hiddenSlots
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("Slot: $slot", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Switch(checked = isHidden, onCheckedChange = { hide ->
+                                if (!hasSec) { Toast.makeText(context, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@Switch }
+                                val next = hiddenSlots.toMutableSet()
+                                if (hide) next.add(slot) else next.remove(slot)
+                                hiddenSlots = next
+                                val joined = next.joinToString(",")
+                                runCatching { Settings.Secure.putString(context.contentResolver, "icon_blacklist", joined.ifBlank { null }) }
+                                TilePrefs.setTileActive(context, "status_bar_clean", next.isNotEmpty())
+                                TilePrefs.setSubtitle(context, "status_bar_clean", if (next.isEmpty()) "Default" else "${next.size} Hidden")
+                                onChanged()
+                            })
+                        }
+                    }
+                }
+            }
+        }
+
         if (spec.id == "sos_strobe") {
             var sosActive by remember(tick) { mutableStateOf(SosBeaconController.isRunning()) }
             Surface(
@@ -766,10 +882,10 @@ private fun SelfTesterPage(onOpenTile: (String) -> Unit, onChanged: () -> Unit) 
 
     fun copyFailedReport() {
         val text = if (failed.isEmpty()) {
-            "TileDeck v34.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
+            "TileDeck v35.0 Self-Test: ALL ${results.size} tiles PASSED (0 failures)."
         } else {
             buildString {
-                appendLine("TileDeck v34.0 Failed Tiles (${failed.size}/${results.size}):")
+                appendLine("TileDeck v35.0 Failed Tiles (${failed.size}/${results.size}):")
                 failed.forEach { rec ->
                     appendLine("- ${rec.spec.id} (${rec.spec.name} | ${rec.spec.permissionTier}): ${rec.result.diagnostic}")
                 }

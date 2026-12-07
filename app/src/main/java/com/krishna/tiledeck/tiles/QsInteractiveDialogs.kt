@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -38,8 +39,9 @@ import com.krishna.tiledeck.essentials.EInkTransitionController
 import java.util.Locale
 
 /**
- * Stock-style interactive Quick Settings Dialogs (via TileService.showDialog).
- * Pops up natively right over the Quick Settings shade like stock Internet & Bluetooth.
+ * Native Material You / Moto Hello UI style interactive Quick Settings dialogs (TileService.showDialog).
+ * Mirrors stock Bluetooth / Internet QS sheet geometry: dynamic wallpaper colors, centered title + subtitle,
+ * short divider, clean flat rows, and bottom-right pill Done button.
  */
 object QsInteractiveDialogs {
 
@@ -49,16 +51,88 @@ object QsInteractiveDialogs {
         "reading_warmth",
         "sound_profile",
         "battery_stats",
-        "anim_scale"
+        "anim_scale",
+        "status_bar_clean"
     )
+
+    val statusBarSlots: List<Pair<String, String>> = listOf(
+        "rotate" to "Portrait Lock (Phone Bezel)",
+        "volume" to "Vibrate / Silent Mode",
+        "alarm_clock" to "Alarm Clock",
+        "bluetooth" to "Bluetooth",
+        "nfc" to "NFC",
+        "zen" to "Do Not Disturb",
+        "location" to "GPS / Location",
+        "hotspot" to "Wi-Fi Hotspot",
+        "vpn" to "VPN Key",
+        "cast" to "Cast / Wireless Display",
+        "headset" to "Headset / Earphones",
+        "wifi" to "Wi-Fi Signal",
+        "mobile" to "Mobile / 5G Signal",
+        "battery" to "Battery Icon",
+        "clock" to "Status Bar Clock"
+    )
+
+    private data class NativePalette(
+        val surface: Int,
+        val onSurface: Int,
+        val onSurfaceMuted: Int,
+        val divider: Int,
+        val pillBg: Int,
+        val pillFg: Int,
+        val chipIdleBg: Int,
+        val chipIdleFg: Int
+    )
+
+    private fun resolvePalette(ctx: Context): NativePalette {
+        val isDark = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return if (isDark) {
+                NativePalette(
+                    surface = ctx.getColor(android.R.color.system_neutral1_800),
+                    onSurface = ctx.getColor(android.R.color.system_neutral1_50),
+                    onSurfaceMuted = ctx.getColor(android.R.color.system_neutral2_200),
+                    divider = ctx.getColor(android.R.color.system_neutral2_600),
+                    pillBg = ctx.getColor(android.R.color.system_accent1_100),
+                    pillFg = ctx.getColor(android.R.color.system_accent1_900),
+                    chipIdleBg = ctx.getColor(android.R.color.system_neutral1_700),
+                    chipIdleFg = ctx.getColor(android.R.color.system_neutral1_100)
+                )
+            } else {
+                NativePalette(
+                    surface = ctx.getColor(android.R.color.system_neutral1_50),
+                    onSurface = ctx.getColor(android.R.color.system_neutral1_900),
+                    onSurfaceMuted = ctx.getColor(android.R.color.system_neutral2_600),
+                    divider = ctx.getColor(android.R.color.system_neutral2_200),
+                    pillBg = ctx.getColor(android.R.color.system_accent1_600),
+                    pillFg = Color.WHITE,
+                    chipIdleBg = ctx.getColor(android.R.color.system_neutral2_100),
+                    chipIdleFg = ctx.getColor(android.R.color.system_neutral1_900)
+                )
+            }
+        }
+        return NativePalette(
+            surface = Color.parseColor("#2E2E2E"),
+            onSurface = Color.WHITE,
+            onSurfaceMuted = Color.parseColor("#BDBDBD"),
+            divider = Color.parseColor("#4D4D4D"),
+            pillBg = Color.WHITE,
+            pillFg = Color.parseColor("#1A1A1A"),
+            chipIdleBg = Color.parseColor("#3F3F3F"),
+            chipIdleFg = Color.WHITE
+        )
+    }
 
     fun buildDialog(service: TileService, tileId: String, onUpdated: () -> Unit): Dialog? {
         if (tileId !in interactiveTileIds) return null
+        if (!TilePrefs.isInteractivePopupsEnabled(service)) return null
+        if (!TilePrefs.isTilePopupEnabled(service, tileId)) return null
+
         val dialog = Dialog(service, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        val root = createSheetContainer(service, dialog, tileId, onUpdated)
+        val root = createHelloUiSheet(service, dialog, tileId, onUpdated)
         dialog.setContentView(root)
         return dialog
     }
@@ -77,90 +151,119 @@ object QsInteractiveDialogs {
     private fun safeGlobalStr(ctx: Context, key: String, fallback: String = ""): String =
         runCatching { Settings.Global.getString(ctx.contentResolver, key) ?: fallback }.getOrDefault(fallback)
 
-    private fun createSheetContainer(
+    private fun safeSecureStr(ctx: Context, key: String, fallback: String = ""): String =
+        runCatching { Settings.Secure.getString(ctx.contentResolver, key) ?: fallback }.getOrDefault(fallback)
+
+    private fun createHelloUiSheet(
         ctx: Context,
         dialog: Dialog,
         tileId: String,
         onUpdated: () -> Unit
     ): View {
+        val pal = resolvePalette(ctx)
+
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(ctx, 24).toFloat()
-                setColor(Color.parseColor("#131722"))
-                setStroke(dp(ctx, 1), Color.parseColor("#2A3447"))
+                cornerRadius = dp(ctx, 28).toFloat()
+                setColor(pal.surface)
             }
-            setPadding(dp(ctx, 18), dp(ctx, 18), dp(ctx, 18), dp(ctx, 16))
-            minimumWidth = dp(ctx, 316)
+            setPadding(dp(ctx, 22), dp(ctx, 22), dp(ctx, 22), dp(ctx, 18))
+            minimumWidth = dp(ctx, 320)
         }
 
         val (title, subtitle) = when (tileId) {
             "private_dns" -> "Private DNS" to "Tap a provider to apply immediately"
             "sleep_timer" -> "Sleep Timer" to "Auto-pauses media when countdown ends"
-            "reading_warmth" -> "E-Ink & Display Deck" to "Display comfort, refresh rate & brightness"
-            "sound_profile" -> "Audio & DND Mixer" to "Ringer mode, DND & live volume sliders"
-            "battery_stats" -> "System Telemetry" to "Live hardware, battery & network stats"
-            "anim_scale" -> "Animation & Dev Tweaks" to "Speed scale, BG process limit & ADB"
+            "reading_warmth" -> "Display & E-Ink" to "Reading comfort, 120Hz & brightness"
+            "sound_profile" -> "Sound & DND" to "Ringer mode, DND & live sliders"
+            "battery_stats" -> "System Telemetry" to "Live battery, memory & network"
+            "anim_scale" -> "Speed & Dev" to "Animation scale, BG limit & ADB"
+            "status_bar_clean" -> "Status Bar Icons" to "Toggle icons to hide from top bar"
             else -> "Quick Controls" to ""
         }
 
-        // Header
-        val header = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val titleCol = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        titleCol.addView(TextView(ctx).apply {
+        // Centered Hello UI Title + Subtitle + Short Divider (matches stock Bluetooth dialog)
+        card.addView(TextView(ctx).apply {
             text = title
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-            setTypeface(Typeface.DEFAULT_BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(pal.onSurface)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         })
-        titleCol.addView(TextView(ctx).apply {
-            text = subtitle
-            setTextColor(Color.parseColor("#94A3B8"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
-        })
-        header.addView(titleCol)
 
-        val doneBtn = makePillButton(ctx, "Done", selected = false) { dialog.dismiss() }
-        header.addView(doneBtn)
-        card.addView(header)
+        card.addView(TextView(ctx).apply {
+            text = subtitle
+            gravity = Gravity.CENTER
+            setTextColor(pal.onSurfaceMuted)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(ctx, 4) }
+        })
+
+        card.addView(View(ctx).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(ctx, 2).toFloat()
+                setColor(pal.divider)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, 120), dp(ctx, 2)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = dp(ctx, 12)
+                bottomMargin = dp(ctx, 14)
+            }
+        })
 
         val scroll = ScrollView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(ctx, 14) }
+                0,
+                1f
+            )
         }
         val body = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
         }
 
         when (tileId) {
-            "private_dns" -> populatePrivateDns(ctx, body, dialog, onUpdated)
-            "sleep_timer" -> populateSleepTimer(ctx, body, dialog, onUpdated)
-            "reading_warmth" -> populateDisplayDeck(ctx, body, onUpdated)
-            "sound_profile" -> populateAudioDndMixer(ctx, body, onUpdated)
-            "battery_stats" -> populateTelemetry(ctx, body)
-            "anim_scale" -> populateAnimDev(ctx, body, onUpdated)
+            "private_dns" -> populatePrivateDns(ctx, pal, body, dialog, onUpdated)
+            "sleep_timer" -> populateSleepTimer(ctx, pal, body, dialog, onUpdated)
+            "reading_warmth" -> populateDisplayDeck(ctx, pal, body, onUpdated)
+            "sound_profile" -> populateAudioDndMixer(ctx, pal, body, onUpdated)
+            "battery_stats" -> populateTelemetry(ctx, pal, body)
+            "anim_scale" -> populateAnimDev(ctx, pal, body, onUpdated)
+            "status_bar_clean" -> populateStatusBarHider(ctx, pal, body, onUpdated)
         }
 
         scroll.addView(body)
         card.addView(scroll)
+
+        // Bottom-right native pill "Done" button (matches stock Bluetooth dialog)
+        val footer = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(ctx, 16) }
+        }
+        footer.addView(makePillButton(ctx, pal, "Done", selected = true) { dialog.dismiss() })
+        card.addView(footer)
+
         return card
     }
 
-    private fun sectionLabel(ctx: Context, text: String): TextView = TextView(ctx).apply {
-        this.text = text.uppercase()
-        setTextColor(Color.parseColor("#38BDF8"))
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-        typeface = Typeface.MONOSPACE
-        setTypeface(typeface, Typeface.BOLD)
+    private fun sectionLabel(ctx: Context, pal: NativePalette, text: String): TextView = TextView(ctx).apply {
+        this.text = text
+        setTextColor(pal.onSurfaceMuted)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTypeface(Typeface.DEFAULT_BOLD)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -170,113 +273,102 @@ object QsInteractiveDialogs {
         }
     }
 
-    private fun makePillButton(ctx: Context, label: String, selected: Boolean, onClick: () -> Unit): TextView {
+    private fun makePillButton(ctx: Context, pal: NativePalette, label: String, selected: Boolean, onClick: () -> Unit): TextView {
         return TextView(ctx).apply {
             text = label
             gravity = Gravity.CENTER
-            setTextColor(if (selected) Color.parseColor("#0B1120") else Color.parseColor("#E2E8F0"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(if (selected) pal.pillFg else pal.chipIdleFg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setTypeface(Typeface.DEFAULT_BOLD)
-            setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8))
+            setPadding(dp(ctx, 18), dp(ctx, 10), dp(ctx, 18), dp(ctx, 10))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(ctx, 12).toFloat()
-                setColor(if (selected) Color.parseColor("#38BDF8") else Color.parseColor("#1E293B"))
-                setStroke(dp(ctx, 1), if (selected) Color.parseColor("#38BDF8") else Color.parseColor("#334155"))
+                cornerRadius = dp(ctx, 20).toFloat()
+                setColor(if (selected) pal.pillBg else pal.chipIdleBg)
             }
             setOnClickListener { onClick() }
         }
     }
 
-    private fun makeRowCard(ctx: Context, title: String, sub: String, selected: Boolean, onClick: () -> Unit): LinearLayout {
+    private fun makeFlatRow(ctx: Context, pal: NativePalette, title: String, sub: String, selected: Boolean, onClick: () -> Unit): LinearLayout {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 14), dp(ctx, 11))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(ctx, 14).toFloat()
-                setColor(if (selected) Color.parseColor("#1D3557") else Color.parseColor("#1B2232"))
-                setStroke(dp(ctx, 1), if (selected) Color.parseColor("#38BDF8") else Color.parseColor("#2A3447"))
+            setPadding(dp(ctx, 8), dp(ctx, 11), dp(ctx, 8), dp(ctx, 11))
+            if (selected) {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(ctx, 14).toFloat()
+                    setColor(pal.chipIdleBg)
+                }
             }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(ctx, 8) }
-
             val col = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             col.addView(TextView(ctx).apply {
                 text = title
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
-                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(pal.onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             })
-            col.addView(TextView(ctx).apply {
-                text = sub
-                setTextColor(Color.parseColor("#94A3B8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            })
+            if (sub.isNotBlank()) {
+                col.addView(TextView(ctx).apply {
+                    text = sub
+                    setTextColor(pal.onSurfaceMuted)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                })
+            }
             addView(col)
-
-            addView(TextView(ctx).apply {
-                text = if (selected) "ACTIVE" else "SELECT"
-                setTextColor(if (selected) Color.parseColor("#38BDF8") else Color.parseColor("#64748B"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
-                typeface = Typeface.MONOSPACE
-                setTypeface(typeface, Typeface.BOLD)
-            })
+            if (selected) {
+                addView(TextView(ctx).apply {
+                    text = "ON"
+                    setTextColor(pal.pillBg)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                    typeface = Typeface.MONOSPACE
+                    setTypeface(typeface, Typeface.BOLD)
+                })
+            }
             setOnClickListener { onClick() }
         }
     }
 
-    private fun makeSwitchRow(ctx: Context, title: String, sub: String, checked: Boolean, onToggle: (Boolean) -> Unit): LinearLayout {
+    private fun makeFlatSwitchRow(ctx: Context, pal: NativePalette, title: String, sub: String, checked: Boolean, onToggle: (Boolean) -> Unit): LinearLayout {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9))
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(ctx, 12).toFloat()
-                setColor(Color.parseColor("#1B2232"))
-                setStroke(dp(ctx, 1), Color.parseColor("#2A3447"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(ctx, 7) }
+            setPadding(dp(ctx, 4), dp(ctx, 9), dp(ctx, 4), dp(ctx, 9))
 
             val col = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(ctx, 8)
+                }
             }
             col.addView(TextView(ctx).apply {
                 text = title
-                setTextColor(Color.WHITE)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                setTypeface(Typeface.DEFAULT_BOLD)
+                setTextColor(pal.onSurface)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             })
-            col.addView(TextView(ctx).apply {
-                text = sub
-                setTextColor(Color.parseColor("#94A3B8"))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-            })
+            if (sub.isNotBlank()) {
+                col.addView(TextView(ctx).apply {
+                    text = sub
+                    setTextColor(pal.onSurfaceMuted)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                })
+            }
             addView(col)
 
-            val sw = Switch(ctx).apply {
+            addView(Switch(ctx).apply {
                 isChecked = checked
                 setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
-            }
-            addView(sw)
+            })
         }
     }
 
     // 1. Private DNS Picker
-    private fun populatePrivateDns(ctx: Context, body: LinearLayout, dialog: Dialog, onUpdated: () -> Unit) {
+    private fun populatePrivateDns(ctx: Context, pal: NativePalette, body: LinearLayout, dialog: Dialog, onUpdated: () -> Unit) {
         if (!hasSecure(ctx)) {
-            body.addView(sectionLabel(ctx, "Grant WRITE_SECURE_SETTINGS in Perms tab first"))
+            body.addView(sectionLabel(ctx, pal, "Grant WRITE_SECURE_SETTINGS in Perms tab first"))
             return
         }
         val mode = safeGlobalStr(ctx, "private_dns_mode", "opportunistic")
@@ -292,7 +384,7 @@ object QsInteractiveDialogs {
 
         options.forEach { (title, sub, pair) ->
             val isSel = (mode == pair.first) && (pair.first != "hostname" || host.equals(pair.second, ignoreCase = true))
-            body.addView(makeRowCard(ctx, title, sub, isSel) {
+            body.addView(makeFlatRow(ctx, pal, title, sub, isSel) {
                 runCatching {
                     Settings.Global.putString(ctx.contentResolver, "private_dns_mode", pair.first)
                     if (pair.second.isNotBlank()) {
@@ -316,10 +408,10 @@ object QsInteractiveDialogs {
     }
 
     // 2. Sleep Timer Sheet
-    private fun populateSleepTimer(ctx: Context, body: LinearLayout, dialog: Dialog, onUpdated: () -> Unit) {
+    private fun populateSleepTimer(ctx: Context, pal: NativePalette, body: LinearLayout, dialog: Dialog, onUpdated: () -> Unit) {
         val rem = SleepTimerController.remainingMinutes()
         val selectedMin = SleepTimerController.selectedPresetMinutes()
-        body.addView(sectionLabel(ctx, if (rem > 0) "Active: ${rem}m remaining" else "Timer Inactive"))
+        body.addView(sectionLabel(ctx, pal, if (rem > 0) "Active: ${rem}m remaining" else "Select countdown"))
 
         val presets = listOf(0 to "Off", 10 to "10m", 15 to "15m", 30 to "30m", 45 to "45m", 60 to "60m")
         presets.chunked(3).forEach { rowItems ->
@@ -331,7 +423,7 @@ object QsInteractiveDialogs {
                 ).apply { bottomMargin = dp(ctx, 8) }
             }
             rowItems.forEachIndexed { idx, (mins, lbl) ->
-                val btn = makePillButton(ctx, lbl, selected = selectedMin == mins) {
+                val btn = makePillButton(ctx, pal, lbl, selected = selectedMin == mins) {
                     SleepTimerController.setDurationMinutes(ctx, mins)
                     onUpdated()
                     Toast.makeText(ctx, if (mins == 0) "Sleep Timer Off" else "Sleep Timer: ${mins}m", Toast.LENGTH_SHORT).show()
@@ -345,10 +437,10 @@ object QsInteractiveDialogs {
             body.addView(row)
         }
 
-        body.addView(makeSwitchRow(
-            ctx,
-            "Lock screen when timer ends",
-            "Uses Accessibility Service after pausing media",
+        body.addView(makeFlatSwitchRow(
+            ctx, pal,
+            "Lock screen on end",
+            "Turns off display after pausing media",
             TilePrefs.isSleepTimerLockScreen(ctx)
         ) { on ->
             TilePrefs.setSleepTimerLockScreen(ctx, on)
@@ -356,15 +448,15 @@ object QsInteractiveDialogs {
     }
 
     // 3. E-Ink & Display Deck
-    private fun populateDisplayDeck(ctx: Context, body: LinearLayout, onUpdated: () -> Unit) {
+    private fun populateDisplayDeck(ctx: Context, pal: NativePalette, body: LinearLayout, onUpdated: () -> Unit) {
         val secureOk = hasSecure(ctx)
         val einkOn = safeSecureInt(ctx, "accessibility_display_daltonizer_enabled", 0) == 1
         val nightOn = safeSecureInt(ctx, "night_display_activated", 0) == 1
         val dimOn = safeSecureInt(ctx, "reduce_bright_colors_activated", 0) == 1
         val hz120 = runCatching { Settings.System.getFloat(ctx.contentResolver, "min_refresh_rate", 60f) >= 90f }.getOrDefault(false)
 
-        body.addView(makeSwitchRow(ctx, "E-Ink Mode", "Paper monochrome with full-screen transition", einkOn) { on ->
-            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeSwitchRow }
+        body.addView(makeFlatSwitchRow(ctx, pal, "E-Ink Mode", "Paper monochrome transition", einkOn) { on ->
+            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeFlatSwitchRow }
             EInkTransitionController.runFullScreenTransition(on) {
                 Settings.Secure.putInt(ctx.contentResolver, "accessibility_display_daltonizer", 0)
                 Settings.Secure.putInt(ctx.contentResolver, "accessibility_display_daltonizer_enabled", if (on) 1 else 0)
@@ -374,22 +466,22 @@ object QsInteractiveDialogs {
             onUpdated()
         })
 
-        body.addView(makeSwitchRow(ctx, "Night Light", "Warm amber display filter", nightOn) { on ->
-            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeSwitchRow }
+        body.addView(makeFlatSwitchRow(ctx, pal, "Night Light", "Warm amber display filter", nightOn) { on ->
+            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeFlatSwitchRow }
             runCatching { Settings.Secure.putInt(ctx.contentResolver, "night_display_activated", if (on) 1 else 0) }
             TilePrefs.setTileActive(ctx, "night_light", on)
             onUpdated()
         })
 
-        body.addView(makeSwitchRow(ctx, "Extra Dim", "Ultra-low night brightness", dimOn) { on ->
-            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeSwitchRow }
+        body.addView(makeFlatSwitchRow(ctx, pal, "Extra Dim", "Ultra-low night brightness", dimOn) { on ->
+            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeFlatSwitchRow }
             runCatching { Settings.Secure.putInt(ctx.contentResolver, "reduce_bright_colors_activated", if (on) 1 else 0) }
             TilePrefs.setTileActive(ctx, "extra_dim", on)
             onUpdated()
         })
 
-        body.addView(makeSwitchRow(ctx, "Force 120Hz", "Lock smooth 120Hz refresh rate everywhere", hz120) { on ->
-            if (!Settings.System.canWrite(ctx)) { Toast.makeText(ctx, "Grant Modify System Settings in Perms", Toast.LENGTH_SHORT).show(); return@makeSwitchRow }
+        body.addView(makeFlatSwitchRow(ctx, pal, "Force 120Hz", "Lock smooth 120Hz everywhere", hz120) { on ->
+            if (!Settings.System.canWrite(ctx)) { Toast.makeText(ctx, "Grant Modify System Settings in Perms", Toast.LENGTH_SHORT).show(); return@makeFlatSwitchRow }
             runCatching {
                 Settings.System.putFloat(ctx.contentResolver, "min_refresh_rate", if (on) 120f else 60f)
                 Settings.System.putFloat(ctx.contentResolver, "peak_refresh_rate", 120f)
@@ -399,10 +491,9 @@ object QsInteractiveDialogs {
             onUpdated()
         })
 
-        // Live Brightness Slider
-        body.addView(sectionLabel(ctx, "Screen Brightness"))
+        body.addView(sectionLabel(ctx, pal, "Brightness"))
         val curBri = runCatching { Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) }.getOrDefault(128)
-        val briBar = SeekBar(ctx).apply {
+        body.addView(SeekBar(ctx).apply {
             max = 255
             progress = curBri.coerceIn(1, 255)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -417,16 +508,15 @@ object QsInteractiveDialogs {
                 override fun onStartTrackingTouch(sb: SeekBar?) {}
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
-        }
-        body.addView(briBar)
+        })
     }
 
     // 4. Audio & DND Mixer
-    private fun populateAudioDndMixer(ctx: Context, body: LinearLayout, onUpdated: () -> Unit) {
+    private fun populateAudioDndMixer(ctx: Context, pal: NativePalette, body: LinearLayout, onUpdated: () -> Unit) {
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-        body.addView(sectionLabel(ctx, "Ringer & Do Not Disturb"))
+        body.addView(sectionLabel(ctx, pal, "Ringer & DND"))
         val modes = listOf(
             "Ring" to {
                 if (nm.isNotificationPolicyAccessGranted) {
@@ -451,7 +541,7 @@ object QsInteractiveDialogs {
                     onUpdated()
                 } else Toast.makeText(ctx, "Grant DND Policy in Perms", Toast.LENGTH_SHORT).show()
             },
-            "Priority" to {
+            "DND" to {
                 if (nm.isNotificationPolicyAccessGranted) {
                     nm.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
                     TilePrefs.setSubtitle(ctx, "sound_profile", "Priority")
@@ -465,10 +555,10 @@ object QsInteractiveDialogs {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(ctx, 10) }
+            ).apply { bottomMargin = dp(ctx, 8) }
         }
         modes.forEachIndexed { idx, (lbl, act) ->
-            val btn = makePillButton(ctx, lbl, selected = false) {
+            val btn = makePillButton(ctx, pal, lbl, selected = false) {
                 runCatching { act() }
                 Toast.makeText(ctx, "Mode: $lbl", Toast.LENGTH_SHORT).show()
             }
@@ -479,16 +569,15 @@ object QsInteractiveDialogs {
         }
         body.addView(modeRow)
 
-        val streams = listOf(
-            "Media Volume" to AudioManager.STREAM_MUSIC,
-            "Ring Volume" to AudioManager.STREAM_RING,
-            "Alarm Volume" to AudioManager.STREAM_ALARM
-        )
-        streams.forEach { (label, stream) ->
+        listOf(
+            "Media" to AudioManager.STREAM_MUSIC,
+            "Ring" to AudioManager.STREAM_RING,
+            "Alarm" to AudioManager.STREAM_ALARM
+        ).forEach { (label, stream) ->
             val maxV = am.getStreamMaxVolume(stream).coerceAtLeast(1)
             val curV = am.getStreamVolume(stream)
-            body.addView(sectionLabel(ctx, "$label (${(curV * 100) / maxV}%)"))
-            val bar = SeekBar(ctx).apply {
+            body.addView(sectionLabel(ctx, pal, "$label (${(curV * 100) / maxV}%)"))
+            body.addView(SeekBar(ctx).apply {
                 max = maxV
                 progress = curV
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -498,14 +587,13 @@ object QsInteractiveDialogs {
                     override fun onStartTrackingTouch(sb: SeekBar?) {}
                     override fun onStopTrackingTouch(sb: SeekBar?) {}
                 })
-            }
-            body.addView(bar)
+            })
         }
     }
 
     // 5. System Telemetry Dashboard
     @Suppress("DEPRECATION")
-    private fun populateTelemetry(ctx: Context, body: LinearLayout) {
+    private fun populateTelemetry(ctx: Context, pal: NativePalette, body: LinearLayout) {
         val bIntent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val tempC = (bIntent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f
         val voltMv = bIntent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
@@ -542,44 +630,17 @@ object QsInteractiveDialogs {
 
         val rows = listOf(
             "Battery" to String.format(Locale.US, "%d%%  |  %.1f C  |  %d mV  |  %d mA", lvl, tempC, voltMv, curMa),
-            "Memory (RAM)" to String.format(Locale.US, "%.2f GB free / %.1f GB total", availRamGb, totalRamGb),
-            "Internal Storage" to String.format(Locale.US, "%.1f GB available", freeStorageGb),
+            "Memory (RAM)" to String.format(Locale.US, "%.2f GB free / %.1f GB", availRamGb, totalRamGb),
+            "Storage" to String.format(Locale.US, "%.1f GB free", freeStorageGb),
             "Wi-Fi" to wifiInfo,
             "Bluetooth" to btInfo
         )
 
         rows.forEach { (k, v) ->
-            body.addView(LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9))
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.RECTANGLE
-                    cornerRadius = dp(ctx, 12).toFloat()
-                    setColor(Color.parseColor("#1B2232"))
-                    setStroke(dp(ctx, 1), Color.parseColor("#2A3447"))
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = dp(ctx, 7) }
-
-                addView(TextView(ctx).apply {
-                    text = k.uppercase()
-                    setTextColor(Color.parseColor("#38BDF8"))
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
-                    typeface = Typeface.MONOSPACE
-                    setTypeface(typeface, Typeface.BOLD)
-                })
-                addView(TextView(ctx).apply {
-                    text = v
-                    setTextColor(Color.WHITE)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                    setTypeface(Typeface.DEFAULT_BOLD)
-                })
-            })
+            body.addView(makeFlatRow(ctx, pal, v, k, selected = false) {})
         }
 
-        val copyBtn = makePillButton(ctx, "Copy All Telemetry", selected = true) {
+        val copyBtn = makePillButton(ctx, pal, "Copy All", selected = false) {
             val report = rows.joinToString("\n") { "${it.first}: ${it.second}" }
             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             cm.setPrimaryClip(ClipData.newPlainText("TileDeck Telemetry", report))
@@ -588,25 +649,25 @@ object QsInteractiveDialogs {
         copyBtn.layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(ctx, 6) }
+        ).apply { topMargin = dp(ctx, 8) }
         body.addView(copyBtn)
     }
 
     // 6. Animation & Dev Tweaks
-    private fun populateAnimDev(ctx: Context, body: LinearLayout, onUpdated: () -> Unit) {
+    private fun populateAnimDev(ctx: Context, pal: NativePalette, body: LinearLayout, onUpdated: () -> Unit) {
         val secureOk = hasSecure(ctx)
-        body.addView(sectionLabel(ctx, "Animation Scale"))
+        body.addView(sectionLabel(ctx, pal, "Animation Scale"))
         val curScale = runCatching { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) }.getOrDefault(1f)
         val scaleRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(ctx, 10) }
+            ).apply { bottomMargin = dp(ctx, 8) }
         }
         listOf(0f to "0x", 0.5f to "0.5x", 0.7f to "0.7x", 1.0f to "1.0x").forEachIndexed { idx, (v, lbl) ->
             val sel = kotlin.math.abs(curScale - v) < 0.08f
-            val btn = makePillButton(ctx, lbl, selected = sel) {
+            val btn = makePillButton(ctx, pal, lbl, selected = sel) {
                 if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makePillButton }
                 runCatching {
                     Settings.Global.putFloat(ctx.contentResolver, Settings.Global.WINDOW_ANIMATION_SCALE, v)
@@ -625,16 +686,16 @@ object QsInteractiveDialogs {
         }
         body.addView(scaleRow)
 
-        body.addView(sectionLabel(ctx, "Background Process Limit"))
+        body.addView(sectionLabel(ctx, pal, "Background Process Limit"))
         val bgRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(ctx, 10) }
+            ).apply { bottomMargin = dp(ctx, 8) }
         }
-        listOf(-1 to "Std", 4 to "Max 4", 2 to "Max 2", 0 to "No BG").forEachIndexed { idx, (limitVal, lbl) ->
-            val btn = makePillButton(ctx, lbl, selected = false) {
+        listOf(-1 to "Std", 4 to "4", 2 to "2", 0 to "0").forEachIndexed { idx, (limitVal, lbl) ->
+            val btn = makePillButton(ctx, pal, lbl, selected = false) {
                 runCatching {
                     val amClass = Class.forName("android.app.ActivityManager")
                     val iAm = amClass.getMethod("getService").invoke(null)
@@ -656,15 +717,56 @@ object QsInteractiveDialogs {
 
         val wifiAdb = safeGlobalInt(ctx, "adb_wifi_enabled", 0) == 1
         val usbAdb = safeGlobalInt(ctx, Settings.Global.ADB_ENABLED, 0) == 1
-        body.addView(makeSwitchRow(ctx, "Wireless ADB", "ADB over Wi-Fi debugging", wifiAdb) { on ->
-            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeSwitchRow }
+        body.addView(makeFlatSwitchRow(ctx, pal, "Wireless ADB", "ADB over Wi-Fi", wifiAdb) { on ->
+            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeFlatSwitchRow }
             runCatching { Settings.Global.putInt(ctx.contentResolver, "adb_wifi_enabled", if (on) 1 else 0) }
             onUpdated()
         })
-        body.addView(makeSwitchRow(ctx, "USB Debugging", "ADB over USB", usbAdb) { on ->
-            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeSwitchRow }
+        body.addView(makeFlatSwitchRow(ctx, pal, "USB Debugging", "ADB over USB", usbAdb) { on ->
+            if (!secureOk) { Toast.makeText(ctx, "Grant WRITE_SECURE_SETTINGS in Perms", Toast.LENGTH_SHORT).show(); return@makeFlatSwitchRow }
             runCatching { Settings.Global.putInt(ctx.contentResolver, Settings.Global.ADB_ENABLED, if (on) 1 else 0) }
             onUpdated()
         })
+    }
+
+    // 7. Status Bar Icon Hider (icon_blacklist — hides rotate/bezel, vibrate, alarm, NFC, BT, etc.)
+    private fun populateStatusBarHider(ctx: Context, pal: NativePalette, body: LinearLayout, onUpdated: () -> Unit) {
+        if (!hasSecure(ctx)) {
+            body.addView(sectionLabel(ctx, pal, "Grant WRITE_SECURE_SETTINGS in Perms tab first"))
+            return
+        }
+        val currentRaw = safeSecureStr(ctx, "icon_blacklist", "rotate")
+        val hiddenSet = currentRaw.split(",").map { it.trim() }.filter { it.isNotBlank() }.toMutableSet()
+
+        fun persistHidden() {
+            val joined = hiddenSet.joinToString(",")
+            runCatching {
+                Settings.Secure.putString(ctx.contentResolver, "icon_blacklist", joined.ifBlank { null })
+            }
+            TilePrefs.setTileActive(ctx, "status_bar_clean", hiddenSet.isNotEmpty())
+            TilePrefs.setSubtitle(ctx, "status_bar_clean", if (hiddenSet.isEmpty()) "Default" else "${hiddenSet.size} Hidden")
+            onUpdated()
+        }
+
+        statusBarSlots.forEach { (slot, label) ->
+            body.addView(makeFlatSwitchRow(ctx, pal, label, "Hide '$slot' icon", hiddenSet.contains(slot)) { hide ->
+                if (hide) hiddenSet.add(slot) else hiddenSet.remove(slot)
+                persistHidden()
+            })
+        }
+
+        val resetBtn = makePillButton(ctx, pal, "Restore Stock Defaults", selected = false) {
+            hiddenSet.clear()
+            runCatching { Settings.Secure.putString(ctx.contentResolver, "icon_blacklist", null) }
+            TilePrefs.setTileActive(ctx, "status_bar_clean", false)
+            TilePrefs.setSubtitle(ctx, "status_bar_clean", "Default")
+            onUpdated()
+            Toast.makeText(ctx, "Restored default status bar icons", Toast.LENGTH_SHORT).show()
+        }
+        resetBtn.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(ctx, 8) }
+        body.addView(resetBtn)
     }
 }
