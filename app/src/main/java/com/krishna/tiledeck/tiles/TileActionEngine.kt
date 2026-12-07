@@ -34,6 +34,7 @@ import com.krishna.tiledeck.data.TileCatalog
 import com.krishna.tiledeck.data.TilePrefs
 import android.bluetooth.BluetoothManager
 import com.krishna.tiledeck.essentials.EInkTransitionController
+import com.krishna.tiledeck.essentials.TileInfoBoxController
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.essentials.EssentialsPrefs
@@ -231,6 +232,19 @@ object TileActionEngine {
         if (!dryRunTest) {
             TilePrefs.setTileActive(context, tileId, res.active)
             TilePrefs.setSubtitle(context, tileId, res.subtitle)
+        }
+                if (!dryRunTest && (tileId in infoBoxTileIds || !res.ok)) {
+            val spec = TileCatalog.findById(tileId)
+            if (spec != null) {
+                TileInfoBoxController.showInfoBox(
+                    context = context,
+                    title = spec.name,
+                    primaryValue = res.subtitle,
+                    detail = res.diagnostic,
+                    iconRes = spec.iconRes,
+                    isError = !res.ok
+                )
+            }
         }
         return res
     }
@@ -1070,4 +1084,18 @@ object TileActionEngine {
         cm.setPrimaryClip(ClipData.newPlainText("TileDeck Logcat", out.ifBlank { "No recent warnings/errors" }))
         return TileExecutionResult(true, "Copied 40L", true, "Copied latest 40 warning/error lines")
     }
+
+    private val infoBoxTileIds = setOf(
+        "battery_stats", "battery_pct", "battery_volt", "charge_status",
+        "ram_monitor", "storage_free", "thermal_status", "cpu_cores",
+        "uptime_view", "wifi_ip", "net_type", "screen_dpi", "android_ver",
+        "bt_battery", "wifi_ssid_signal",
+        "compass_read", "lux_meter", "tilt_angle", "step_read",
+        "dice_d6", "dice_d20", "coin_flip", "rand_100", "yes_no",
+        "pass_gen", "pin_gen", "uuid_gen",
+        "copy_timestamp", "copy_date_iso", "copy_epoch", "copy_device_info",
+        "logcat_snapshot", "quick_notes_clip",
+        "habit_counter", "water_tracker", "breath_478",
+        "sleep_timer", "pomodoro", "deep_focus_50", "short_break_5", "stopwatch"
+    )
 }

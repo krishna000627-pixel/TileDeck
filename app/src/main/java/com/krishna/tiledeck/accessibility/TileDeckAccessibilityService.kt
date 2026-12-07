@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.krishna.tiledeck.data.TilePrefs
 import com.krishna.tiledeck.essentials.EInkTransitionController
+import com.krishna.tiledeck.essentials.TileInfoBoxController
 import com.krishna.tiledeck.essentials.EdgeLightingController
 import com.krishna.tiledeck.essentials.EssentialsEngine
 import com.krishna.tiledeck.speed.SpeedMeterController
@@ -39,6 +40,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
         instance = this
         EdgeLightingController.attach(this)
         EInkTransitionController.attach(this)
+        TileInfoBoxController.attach(this)
         SpeedMeterController.attach(this)
     }
 
@@ -107,6 +109,7 @@ class TileDeckAccessibilityService : AccessibilityService() {
         cancelRelockTimer()
         EdgeLightingController.detach()
         EInkTransitionController.detach()
+        TileInfoBoxController.detach()
         SpeedMeterController.detach()
         super.onDestroy()
         if (instance === this) instance = null
